@@ -1,0 +1,39 @@
+{
+  "name": "@intentguard/contingency-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ephemeral operator keys for Safe + Zodiac Roles V2: rotate the operational signing key after every transaction.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:fork": "FORK_TESTS=1 vitest run test/fork",
+    "snapshot:canonical": "tsx scripts/snapshot-canonical.ts",
+    "demo:local": "tsx examples/local-demo.ts",
+    "demo:fork": "tsx examples/fork-aave-demo.ts",
+    "bench": "tsx scripts/bench.ts",
+    "deploy:arch": "tsx scripts/deploy.ts",
+    "app": "tsx examples/app/treasury-cli.ts",
+    "example:submit": "tsx examples/build-and-submit.ts"
+  },
+  "dependencies": {
+    "@safe-global/safe-deployments": "1.37.68",
+    "viem": "2.58.8",
+    "zodiac-roles-sdk": "3.4.8"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "ethers": "6.17.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "web3": "4.16.0"
+  }
+}

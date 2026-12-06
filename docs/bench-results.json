@@ -1,0 +1,206 @@
+{
+  "generatedAt": "2026-12-06T06:32:36.779Z",
+  "N": 10,
+  "anvil": "anvil Version: 1.5.1-stable",
+  "node": "v22.22.0",
+  "platform": "darwin-arm64",
+  "primitives": {
+    "LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): generateKey": {
+      "n": 10,
+      "median": 127.67533350000008,
+      "min": 126.82112499999994,
+      "max": 152.13920899999994
+    },
+    "LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): signDigest": {
+      "n": 10,
+      "median": 61.26210399999991,
+      "min": 60.50137500000005,
+      "max": 62.440708000000086
+    },
+    "LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): retireKey": {
+      "n": 10,
+      "median": 12.041854500000113,
+      "min": 9.376708000000008,
+      "max": 13.88570800000025
+    },
+    "MockKmsKeyManager (in-memory HSM, DER → low-s/v): generateKey": {
+      "n": 50,
+      "median": 0.2447295000001759,
+      "min": 0.21849999999994907,
+      "max": 0.41395799999963856
+    },
+    "MockKmsKeyManager (in-memory HSM, DER → low-s/v): signDigest": {
+      "n": 50,
+      "median": 2.6195624999998017,
+      "min": 1.74225000000024,
+      "max": 3.711333000000195
+    },
+    "MockKmsKeyManager (in-memory HSM, DER → low-s/v): retireKey": {
+      "n": 50,
+      "median": 0.0031664999999065913,
+      "min": 0.0014169999999467109,
+      "max": 0.062374999999974534
+    },
+    "transaction construction (encode + EIP-712 hash)": {
+      "n": 1000,
+      "median": 0.13435400000003028,
+      "min": 0.12325000000009823,
+      "max": 2.0056250000002365
+    }
+  },
+  "local": {
+    "A": {
+      "gas": {
+        "n": 10,
+        "median": 90033,
+        "min": 90033,
+        "max": 90033
+      }
+    },
+    "B": {
+      "gas": {
+        "n": 10,
+        "median": 118876,
+        "min": 118864,
+        "max": 118876
+      }
+    },
+    "C": {
+      "gas": {
+        "n": 10,
+        "median": 155367,
+        "min": 155349,
+        "max": 155373
+      },
+      "wallMs": {
+        "n": 10,
+        "median": 104.11374949999981,
+        "min": 102.11133299999983,
+        "max": 110.79158300000017
+      },
+      "rpcCalls": {
+        "n": 10,
+        "median": 68,
+        "min": 68,
+        "max": 68
+      }
+    },
+    "C2": {
+      "gas": {
+        "n": 10,
+        "median": 195545,
+        "min": 195533,
+        "max": 215433
+      },
+      "wallMs": {
+        "n": 10,
+        "median": 110.47862450000048,
+        "min": 104.93704199999956,
+        "max": 116.08487500000047
+      },
+      "rpcCalls": {
+        "n": 10,
+        "median": 69,
+        "min": 69,
+        "max": 69
+      }
+    },
+    "D": {
+      "gas": {
+        "n": 10,
+        "median": 84985,
+        "min": 84949,
+        "max": 84985
+      },
+      "wallMs": {
+        "n": 10,
+        "median": 108.74177099999952,
+        "min": 104.41299999999956,
+        "max": 115.94616700000006
+      },
+      "rpcCalls": {
+        "n": 10,
+        "median": 67,
+        "min": 67,
+        "max": 67
+      }
+    },
+    "admin": {
+      "plain": {
+        "n": 3,
+        "median": 126338,
+        "min": 126338,
+        "max": 126338
+      },
+      "rotated": {
+        "n": 3,
+        "median": 185571,
+        "min": 185559,
+        "max": 185571
+      },
+      "rotationOnly2": {
+        "n": 3,
+        "median": 119393,
+        "min": 119393,
+        "max": 119393
+      },
+      "rotationOnly3": {
+        "n": 3,
+        "median": 148699,
+        "min": 148699,
+        "max": 148699
+      }
+    },
+    "deployGas": {
+      "treasurySafe": 305835,
+      "roles": 190786,
+      "operatorSafe": 236464,
+      "bootstrapRotation": 102085,
+      "zodiacConfiguration": 514489
+    },
+    "simulateMs": {
+      "n": 10,
+      "median": 2.807458500000166,
+      "min": 2.452709000000141,
+      "max": 4.06570899999997
+    }
+  },
+  "fork": {
+    "A": {
+      "gas": {
+        "n": 5,
+        "median": 213175,
+        "min": 213175,
+        "max": 219434
+      }
+    },
+    "B": {
+      "gas": {
+        "n": 5,
+        "median": 242039,
+        "min": 242039,
+        "max": 242039
+      }
+    },
+    "C": {
+      "gas": {
+        "n": 5,
+        "median": 284801,
+        "min": 284801,
+        "max": 284801
+      },
+      "wallMs": {
+        "n": 5,
+        "median": 1380.3234999999986,
+        "min": 247.99474999999802,
+        "max": 2489.7446670000063
+      },
+      "rpcCalls": {
+        "n": 5,
+        "median": 68,
+        "min": 68,
+        "max": 68
+      }
+    }
+  }
+}

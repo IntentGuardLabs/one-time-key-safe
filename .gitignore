@@ -1,0 +1,31 @@
+# Per-address research data: never commit (publish aggregates only)
+research/**/data/
+reports/
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Foundry
+foundry/out/
+foundry/cache/
+foundry/broadcast/
+
+# SDK
+node_modules/
+sdk/dist/
+*.tsbuildinfo
+coverage/
+# SDK runtime state (key store, state store with sealed payloads) and deployment output
+**/.contingency/
+sdk/deployment.json

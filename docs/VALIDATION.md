@@ -1,0 +1,184 @@
+# Validation — Versions, Tests, Assumptions, Open Issues
+
+How to reproduce everything here: see [README](../README.md#reproduce). Status as of 2026-12-06 (Treasury administrative key rotation and the builder API added; the EIP-1193 provider added and removed the same day; review follow-up of the builder API: admin builder, sealed payloads, exposure monitoring; everything else as of 2026-12-05).
+
+## 1. Contract versions (verified, not assumed)
+
+All addresses are Ethereum mainnet canonical deployments. The runtime code of each was fetched from mainnet at block 26,563,984 by `pnpm snapshot:canonical` (`sdk/scripts/snapshot-canonical.ts`). It was checked against the code hash below and stored in [`foundry/canonical/mainnet.json`](../foundry/canonical/mainnet.json).
+
+| Contract | Address | Runtime code hash | Provenance of the expected hash |
+|---|---|---|---|
+| Safe v1.4.1 (singleton) | `0x41675C099F32341bf84BFc5382aF534df5C7461a` | `0x1fe2df85…e1c4` | `@safe-global/safe-deployments` 1.37.68, canonical |
+| SafeProxyFactory v1.4.1 | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` | `0x50c3cdc4…3317` | same |
+| MultiSendCallOnly v1.4.1 | `0x9641d764fc13c8B624c04430C7356C1C7C8102e2` | `0xecd5bd14…9939` | same |
+| CompatibilityFallbackHandler v1.4.1 | `0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99` | `0x7c6007a5…42f9` | same |
+| SimulateTxAccessor v1.4.1 | `0x3d4BA2E0884aa488718476ca2FB8Efc291A46199` | `0x91f82615…cf8d` | same |
+| Zodiac Roles v2.1.0 (mastercopy) | `0x9646fDAD06d3e24444381f44362a3B0eB343D337` | `0x87911cbc…a7ec` | recompiled with solc 0.8.21 from the deployment's `compilerInput` at zodiac-modifier-roles commit `3a429ab9`: identical except CBOR metadata; Sourcify: exact match |
+| Roles Integrity library | `0x6a6Af4b16458Bc39817e4019fB02BD3b26d41049` | `0xee8ec55e…d495` | same recompile, byte-identical |
+| Roles Packer library | `0x61C5B1bE435391fDd7BC6703F3740C0d11728a8C` | `0xd22ba4e0…087d` | same recompile, byte-identical |
+| ModuleProxyFactory | `0x000000000000aDdB49795b0f9bA5BC298cDda236` | `0x01623cbc…f21e` | `@gnosis-guild/zodiac-core` 4.3.1 init code (runtime part) |
+| ERC-2470 SingletonFactory | `0xce0042B868300000d44A59004Da54A005ffdcf9f` | `0xc4d5542b…a807` | EIP-2470 keyless deployment (Roles' `WriteOnce` storage uses it) |
+
+The compiler inputs are kept in `foundry/canonical/roles-v2.1.0-compiler-inputs.json`. Each environment checks the hashes:
+- local tests etch only a snapshot whose hashes verify;
+- fork tests compare the *live* mainnet code at the fork block (`Base.t.sol::canonical(false)`, `aave.fork.test.ts`);
+- `verifyConfiguration()` checks the proxies' singletons and code at run time (`operator-proxy-code`, `operator-singleton`, `roles-canonical`).
+
+Choices:
+- **Roles V2.1, not V3.** V3 is not published as a canonical deployment and is BUSL-licensed.
+- **`zodiac-roles-sdk` 3.4.8, not 4.x.** 4.x needs the hosted Zodiac API to plan role updates; 3.4.8 encodes V2.1 configuration offline (`processPermissions`, `callsPlannedForApplyRole`, `encodeCalls`).
+- **No EIP-7702.** Ephemeral keys never send transactions and never delegate.
+
+Pinned toolchain:
+- Node 22.22.0, pnpm, TypeScript 5.9.3, viem 2.58.8, vitest 4.1.12, tsx 4.23.15, `@safe-global/safe-deployments` 1.37.68, `zodiac-roles-sdk` 3.4.8;
+- submission compatibility tests and the example only (dev dependencies): web3 4.16.0, ethers 6.17.0;
+- Foundry 1.5.1 (solc 0.8.28, EVM cancun), forge-std 1.17.0.
+
+## 2. Contract-level validation (Foundry, before the SDK)
+
+`foundry/test/`, canonical bytecode, no custom contracts (`MockERC20` is test-only). **43 tests.** Run the fork tests with `MAINNET_RPC_URL` or `WEB3_INFURA_PROJECT_ID` set; without one they skip.
+
+| File | Tests | Covers |
+|---|---|---|
+| `Validation.t.sol` | 11 | deployment; nested path (Operator Safe → Roles → Treasury); atomic op + rotation; consecutive rotations; rotation-only; multi-call batch; Treasury owners unchanged and not signing; `shouldRevert` true vs false; rotation failure reverts the financial call; unsigned simulation |
+| `Authorization.t.sol` | 13 | destination, selector, recipient, cap, approval, delegatecall/value rejected; modifying Zodiac permissions, Treasury owners or modules through Roles rejected; direct admin calls rejected; retired signer; replay; ephemeral key is not a member |
+| `Atomicity.t.sol` | 5 | insufficient-gas sweep is all-or-nothing; wrong nonce; `safeTxGas ≠ 0` gives receipt success + Safe `ExecutionFailure`; reverted signed tx stays replayable until its nonce is consumed; drop + identical re-broadcast |
+| `Adversarial.t.sol` | 7 | operator bypasses rotation; operator replaces its own owner but cannot expand permissions; arbitrary DELEGATECALL from the Operator Safe stays bounded; **fallback handler opens the EIP-1271 signed-module path**; EOA-signed module tx rejected; admins revoke; admins replace the Operator Safe |
+| `AdminRotation.t.sol` | 5 | Treasury admin operations that replace their signers: bootstrap configuration + rotation of both signers, then the operator path through it; thresholds 1-of-1, 2-of-3, 3-of-5, 4-of-7, 5-of-5 with signers at head, tail and adjacent list positions (positions preserved); three consecutive operations, each signed by the previous one's replacements; failed rotation (wrong predecessor GS205, duplicate owner GS204) reverts the admin calls too, nonce unconsumed, then superseded by a rotation-only transaction at the same nonce; existing Treasury with a position and policy, all three owners replaced (2 sign), balances/module/policy untouched |
+| `ForkAave.t.sol` | 2 | mainnet fork at 26,560,184: wstETH supply/withdraw/WETH borrow with K0→K3 rotation, position stays on the Treasury, retired keys rejected; policy blocks value extraction |
+
+## 3. SDK validation (vitest against Anvil)
+
+`sdk/test/`. Local tests use a fresh Anvil per suite with the verified canonical bytecode etched at mainnet addresses.
+
+| File | Tests | Covers |
+|---|---|---|
+| `unit.test.ts` | 15 | DER/high-s → low-s r‖s‖v normalization; local key store (encryption at rest, 0600, scoping, retirement tombstones, wrong passphrase); mock KMS (normalization, outages); state store (bigint round-trip, concurrent updates, scope check, locks and stale locks); key state machine; MultiSend encoding. (The local EIP-712 hash is cross-checked against `Safe.getTransactionHash` on chain before every signature, gate 4) |
+| `lifecycle.test.ts` | 10 | deploy + 25 configuration checks; atomic execute + rotate; consecutive/batch/rotation-only; retirement at finality; policy rejections before key generation; unsigned simulation failure; exposure report; no key material in store/logs; replay rejected; mock KMS with DER/high-s signatures |
+| `failures.test.ts` | 21 | every case below |
+| `admin.test.ts` | 15 | Treasury admin operations (04 EC-30…35): bootstrap rotation; existing Treasury with a position, an owner added later (non-trivial list order) and an exposed non-signer (refused, then all replaced; operator works); planner prev pointers; 1-of-1 … 4-of-7; three consecutive operations through the client (no drift; eth_sign and raw signatures); revocation while halted; ten refusal cases + simulation failure; undeclared/duplicate/short signatures; Treasury changed after prepare; mined revert then identical re-broadcast; relayer down then rotation-only supersede; idempotent re-run |
+| `custody.test.ts` | 7 | payload custody and exposure monitoring (01 rule 9, 04 EC-43…46): `payloadVault` required; `state.json` holds neither the payload nor the bare signature; the sealed blob opens only with its key and its own record (AAD) and not after tampering; a relayer error quoting the payload is redacted from logs, alerts, the halt reason and the error; recovery after `RECOVERY_FAILED` completes; counters persist across `recover()` calls; cancellation stays pending until the rotation executes; a mined-reverted recovery rotation is handed back identically; `EXPOSURE_DURATION` warning then critical (with revocation actions), once each, persisted across restarts; `getStatus()` read-only while another process holds the lock; vault that cannot open the payload: settle by receipt, recover by rotation-only |
+| `admin-builder.test.ts` | 4 | administrative builder (01, 04 EC-47/48): build → owners sign → finalize → viem submits → settle; payload exactly `{ to: Treasury, value: 0n, data }`, sealed, idempotent; signers replaced; baseline re-captured, operator path continues; second build refused while a payload is pending; partial rotation-only refused; rotation-only cancel supersedes, original can never execute; admin signers' exposure alert (no admin actions); unrelated hash; mined revert → identical payload again → settled; refusals (not built by the builder, abandoned by a newer build, undeclared signer); relayer path settles the builder record |
+| `integrations.test.ts` | 13 | builder API (04 EC-36…42): payloads built by the SDK, submitted by unmodified ethers / viem / web3.js accounts holding no role, then `settle`; batch with one rotation; forwarder-wrapped submission; non-zero value; `OPERATION_PENDING`; `UNKNOWN_TRANSACTION`; idempotent and post-restart settle; `recover()` hand-back of identical bytes; cancel by rotation-only; mined revert → rotation-only; crash after submission; `execute*` with and without a relayer |
+| `fork/aave.fork.test.ts` | 4 | live mainnet bytecode equals snapshot; supply/withdraw/borrow through the SDK; Aave policy rejections; retirement + exposure report (`FORK_TESTS=1`) |
+
+### Required tests → where they are
+
+| Brief requirement | Foundry | SDK |
+|---|---|---|
+| Initial deployment | `test_architectureDeployment` | lifecycle "deploys and verifies" |
+| Delegated execution / atomic rotation | `test_operatorSafeCallsRolesAsMember`, `test_atomicOperationAndRotation` | lifecycle "executes and rotates atomically" |
+| Consecutive rotations / rotation only / multi-call | `test_consecutiveRotations`, `test_rotationWithoutFinancialOperation`, `test_multipleFinancialOperationsInOneBatch` | lifecycle "rotates on every operation" |
+| Treasury owners unchanged / do not sign | `test_treasuryOwnersDoNotSignRoutineOperations` | lifecycle (Treasury nonce unchanged), post-execution check `treasury-unchanged` |
+| Unauthorized destination / selector / recipient / approval | `Authorization.t.sol` | lifecycle "rejects policy violations", fork policy tests |
+| Modify Zodiac permissions / Treasury owners / enable modules | `test_modify…`, `test_enableTreasuryModuleThroughRolesRejected` | — (consensus-level) |
+| Retired signer / replay | `test_retiredSignerCannotExecute`, `test_previousSignatureCannotBeReplayed` | lifecycle "retired keys cannot sign", "cannot be replayed"; GS026 checks in failures |
+| Financial operation reverts | `test_failurePropagates_withShouldRevert` | lifecycle "doomed operations" (EC-2), failures EC-13 (mined revert) |
+| Owner replacement reverts | `test_rotationFailure_revertsFinancialOperation` | — (consensus-level) |
+| Insufficient gas | `test_insufficientGas_isAllOrNothing` | failures "EC-13 insufficient gas" |
+| Incorrect nonce | `test_incorrectNonceRejected` | — |
+| Concurrent requests | — | failures EC-25 (in-process), EC-26/27 (lock, stale lock) |
+| Dropped transaction | `test_dropAndRebroadcastSameBytes` | failures EC-12 |
+| Replaced transaction | `test_revertedSignedTxStaysLive_untilNonceConsumed` | failures EC-19, EC-13 (recovery replaces at same nonce) |
+| Crash before / after submission | — | failures EC-16 (while signing), EC-17 (after signing), EC-18 (after broadcast) |
+| Successor key unavailable | — | failures EC-3, EC-4 (×2) |
+| Chain reorganization | — | failures EC-14 (`anvil_reorg`: rotation reorganized away, re-broadcast, executes exactly once) |
+| Receipt success but Safe execution failure | `test_safeTxGasNonZero_receiptSuccessButSafeFailure` | failures EC-20 (receipt success without our `ExecutionSuccess`) |
+| Results from events and post-state, not the receipt | — | `settle()` + `verifyExecution()`; EC-20 test |
+| Operator bypasses rotation / replaces own owner / no expansion / admins revoke | `Adversarial.t.sol` | failures EC-5/28 (detect, alert, admins revoke), EC-29 (fallback handler installed out of band) |
+
+### Treasury administrative key rotation (review follow-up, Option B) → where it is
+
+| Requirement | Foundry | SDK |
+|---|---|---|
+| Admin operations combined atomically with replacement of every participating owner | `test_bootstrapConfigurationReplacesSigningAdmins` | admin "bootstrap", "three admin operations through the client"; gate refusing an unreplaced signer |
+| Treasury address, threshold, Zodiac configuration and positions preserved | `test_existingTreasury_partialExposure_…` | admin "existing Treasury …" |
+| Existing Treasury with previously exposed owners | `test_existingTreasury_partialExposure_…` | admin "existing Treasury …" (refused until the exposed non-signer is replaced, EC-31) |
+| Multiple thresholds | `test_thresholdsAndLinkedListPositions` (1/1 … 5/5) | admin "1-of-1", "2-of-3", "3-of-5", "4-of-7" |
+| Linked-list owner ordering | same (head, tail, adjacent) | admin planner test; existing Treasury with owner added at the head |
+| Consecutive owner replacements | `test_consecutiveAdminOperationsEachReplaceTheirSigners` | admin "three admin operations through the client" |
+| Failed rotation | `test_failedRotationRevertsWholeBatch_thenSupersede` | admin EC-34 (mined revert, relayer down + supersede), EC-33 |
+| Partial owner exposure | `test_existingTreasury_partialExposure_…` (non-signer replaced) | admin "existing Treasury …"; `remainingOwners` exposure in every prepared operation |
+
+### Customer submission (builder API) → where it is
+
+| Point | Test (`integrations.test.ts`) |
+|---|---|
+| Payload is exactly `{ to: Operator Safe, value: 0n, data }` | "payload" |
+| Submitted unchanged by ethers / viem / web3.js accounts with no role; settled, verified, rotated | "ethers: signer.sendTransaction(payload)", "viem: walletClient.sendTransaction(payload)…", "web3.js: web3.eth.sendTransaction(…)" |
+| Wrapped submission (forwarder contract) | "EC-40 wrapped submission" |
+| Non-zero value | "EC-39 non-zero value" |
+| One pending operation; unrelated hash; idempotent and post-restart settle | "EC-36/39/41 …" |
+| Never submitted → identical bytes handed back, no new signature | "EC-36 never submitted" |
+| Cancel → rotation-only at the same nonce; original can never execute | "EC-36 cancel" |
+| Mined revert → `EXECUTION_FAILED`, rotation-only hand-back, calls rebuilt | "EC-38 mined revert" |
+| Crash after submission → `recover()` settles | "EC-42 crash after submission" |
+| `execute*` needs a relayer; with one it is build + submit + settle | "convenience wrappers" |
+
+### Review follow-up of the builder API → where it is
+
+| Review point | Implementation | Test |
+|---|---|---|
+| Keep one pending operation; keep `recover({ cancel: true })` | unchanged (01 "Concurrency", EC-36) | `integrations.test.ts`; `custody.test.ts` (cancel pending until settled) |
+| Allow recovery; persist attempt counters and exposure duration; escalate alerts instead of blocking | `submitAttempts` never reset, `recoveryAttempts`; rotation-only recovery has no attempt limit (EC-44); `EXPOSURE_DURATION` warning / critical (01 "Exposure monitoring", EC-43) | `custody.test.ts` |
+| Administrative operations through the same interface | `buildAdminTransaction` → `finalizeAdminTransaction` → customer submits → `settleAdminTransaction` (01, EC-47/48) | `admin-builder.test.ts`, `pnpm example:submit` |
+| Signed payloads never in logs | redaction in the logger wrapper, alerts, halt reasons, `ContingencyError` (EC-45) | `custody.test.ts` "EC-45" |
+| Pending payloads encrypted at rest | `PayloadVault` (required), `AesGcmPayloadVault`, AAD per record (05 "Sealed payloads") | `custody.test.ts` |
+| Unsubmitted payloads trigger exposure alerts | escalation measures from the first signature, submitted or not | `custody.test.ts` "EC-43" |
+| Cancellation verified on chain before it is complete | the original stays pending until the rotation-only transaction is settled (01 rule 9) | `custody.test.ts`, `admin-builder.test.ts` "EC-47" |
+| Rerun fork demo, deployment scripts, benchmarks | §6 | — |
+
+Results of the final run are in §6.
+
+## 4. Assumptions
+
+1. Safe v1.4.1 and Zodiac Roles V2.1 behave as their verified source code says; their audits are relied on, not repeated.
+2. Treasury administrators are honest and their keys are secure (THREAT_MODEL residual risk).
+3. The relayer may be malicious for liveness, but it cannot forge Safe signatures.
+4. The `KeyManager` generates keys with a CSPRNG, stores them durably before returning, and destroys them on `retireKey`.
+5. One SDK instance (process) operates a given Operator Safe at a time. The file lock enforces this on one host only.
+6. Finality is approximated by `finality.confirmations` block confirmations plus a block-hash check.
+7. Anvil's gas accounting matches mainnet for the measured paths. Fork measurements use mainnet state at block 26,560,184.
+
+## 5. Unresolved issues and limitations
+
+| Issue | Impact | Possible resolution |
+|---|---|---|
+| Rotation is SDK-enforced (V1). An active key can execute without rotating | Detected at the next SDK call (EC-29), not prevented | V2: a guard on the Operator Safe that requires `swapOwner` in each transaction (1 new contract) |
+| EC-19 policy choice: a *different* Safe transaction at our nonce, signed by the active key, is treated as a replacement (rotation-only recovery), not as compromise | The key necessarily signed something outside the SDK; an attacker holding it could race the recovery rotation | Option: treat EC-19 like EC-29 (halt + admin revocation). Kept as recovery so that legitimate external tooling does not force an admin intervention. Needs a decision |
+| `roles-config-unchanged` uses one `eth_getLogs` over the range since the baseline | Large ranges can exceed provider limits on mainnet (the Treasury signature scan of the exposure report and of admin operations is paginated in 5,000-block chunks since 2026-12-06) | Paginate it too, or index events with a subgraph or indexer |
+| Treasury owner rotation is SDK-enforced, like operator rotation | Owners can sign admin transactions with other tooling and skip rotation; the client reports the owner change as drift (EC-8) | Process: all admin changes through `prepareAdminOperation`. A Treasury guard could enforce it, at the cost of a new contract |
+| Admin exposure the SDK cannot observe | EC-31 sees only sent transactions and signatures in direct `execTransaction` calls; the default scan covers the last 50,000 blocks (`exposureScanFromBlock` widens it) | Replace every owner whose history is unknown |
+| Customer submission is outside the SDK | Exposure lasts from build to inclusion; an unsubmitted payload stays executable until its nonce is consumed; recovery without a relayer needs the customer to call `recover()` and submit; copies outside the SDK are not sealed | Build right before submitting, through private order flow; call `getStatus()` on a schedule (alerts escalate) and `recover()` when alerted; or configure a `Relayer` and use `execute*` |
+| `AesGcmPayloadVault` only | The examples derive its key from a passphrase or generate it; no KMS-backed vault ships | KMS adapter implementing `PayloadVault` (`Encrypt` / `Decrypt` with the AAD as encryption context) |
+| Exposure monitoring runs only when the SDK is called | No call, no alert | Call `getStatus()` from a scheduler; an external monitor can also read `getExposureReport().pendingPayloads` |
+| Admin builder: reorg after `settleAdminTransaction` | The record stays `CONFIRMED`; a reorg that drops the transaction is not detected by the client (EC-35 covers re-running the stateless path) | Use finality-aware confirmation before acting on the result |
+| Signature-free bootstrap (Option A) not implemented | New Treasuries still need one admin signature round (whose signers are replaced in it) | Investigate Safe `setup()` initialization DELEGATECALL with existing contracts only |
+| About 68 JSON-RPC requests per operation (configuration checks dominate) | About 3 s extra per operation at 50 ms RTT | Cache immutable checks; batch with multicall |
+| `FileStateStore` lock is host-local | Two hosts could operate the same Operator Safe | Database-backed `StateStore` with a row lock or lease |
+| `LocalRelayer` uses the public mempool | Longer exposure window, visible to everyone | Private-orderflow relayer adapter |
+| `LocalDevKeyManager` / `MockKmsKeyManager` only | No production key custody | KMS/HSM adapter on the `MockKmsKeyManager` pattern |
+| Zodiac allowances (rate limits) not exercised | Policies in tests use parameter conditions only | Add allowance-based policies and tests |
+| Persistent approvals outlive rotation | THREAT_MODEL residual risk | Exact-amount approvals; revoke in the same batch |
+| Not run on a public testnet | Local and fork only | Sepolia deployment (canonical Safe and Roles exist there) |
+
+## 6. Results of the final run (2026-12-06, after the review follow-up)
+
+| Suite | Command | Result |
+|---|---|---|
+| Foundry (local + mainnet fork) | `cd foundry && forge test` (with `WEB3_INFURA_PROJECT_ID`) | 43 passed, 0 failed, 0 skipped (no contract changes) |
+| SDK typecheck / build | `pnpm typecheck`, `pnpm build` | clean |
+| SDK local | `pnpm test` (run twice in a row) | 85 passed (15 unit, 10 lifecycle, 21 failures, 15 admin, 13 integrations, 7 custody, 4 admin builder), 4 fork tests skipped as designed, both runs. The 74 earlier tests are unchanged except where they read the removed plaintext fields: they now open the sealed payload (`fx.payloadOf`) |
+| SDK mainnet fork | `pnpm test:fork` | 4 passed (~95 s this run; ~83–127 s across runs, Infura-backed Anvil fork) |
+| Submission example | `pnpm example:submit` | complete: ethers / viem / web3.js submissions settled (13/13 checks each), `recover()` hand-back, admin builder (both signing owners replaced, 9/9 checks), nothing pending |
+| Demos | `pnpm demo:local`, `pnpm demo:fork` | complete; local: 0 exposed-and-authorized keys; fork: Aave supply / withdraw / borrow with one rotation each, three out-of-policy calls rejected before any key was generated, 0 exposed-and-authorized |
+| Deploy script + example app | `pnpm deploy:arch …`, `pnpm app verify / transfer / rotate / status / report` on a fresh Anvil | 25/25 configuration checks; both signing admins replaced; transfer + rotation; status: nothing pending; report: 0 exposed-and-authorized, all Treasury owners `not_observed`, no pending payloads; `state.json` contains no plaintext payload or signature |
+| Benchmarks | `BENCH_FORK=1 BENCH_N=10 pnpm bench` | [GAS_REPORT.md](GAS_REPORT.md) regenerated. Gas unchanged within noise (sealing is off chain): SDK operation 155,367 vs 155,349; rotation 36,491; nested Safe 28,843; admin rotation ≈ 29.6k per replaced owner. Local latency per operation 104–111 ms (before: 101–105 ms; payload sealing and the exposure check). Fork latency median 1,380 ms vs 392 ms in the previous run, with overlapping ranges (248–2,490 ms vs 249–2,868 ms): upstream RPC variance, not a code path (the fork run makes the same 68 RPC requests per operation) |
+
+Defect found while adding admin rotation: the Treasury signature scan (exposure report, now also run before every admin operation) issued one `eth_getLogs` over 50,000 blocks, which the fork's upstream provider rejects (limit 10,000). It now scans in 5,000-block chunks (02 changelog).
+
+Defects found and fixed while building the failure tests (2026-12-05) (blueprints updated first; see the 02/04/05 changelogs):
+1. Policy pre-check misclassified "allowed but the call reverts" (`ModuleTransactionFailed`) as `POLICY_VIOLATION`. It is now `SIMULATION_FAILED` (EC-2).
+2. `KEY_REUSE` could call `retireKey` on a keyId already tracked by the SDK, potentially the active key (EC-4).
+3. A `FAILED` operation left its never-used successor key `GENERATED`, never retired (EC-19/20).
+4. A transaction signed by the active key outside the SDK, without an owner change (for example installing a fallback handler), was reported as configuration drift. It is now reported as compromise via the nonce check (EC-29).
