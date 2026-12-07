@@ -21,7 +21,8 @@
     "bench": "tsx scripts/bench.ts",
     "deploy:arch": "tsx scripts/deploy.ts",
     "app": "tsx examples/app/treasury-cli.ts",
-    "example:submit": "tsx examples/build-and-submit.ts"
+    "example:submit": "tsx examples/build-and-submit.ts",
+    "sync:guard": "tsx scripts/sync-guard.ts"
   },
   "dependencies": {
     "@safe-global/safe-deployments": "1.37.68",

@@ -226,8 +226,9 @@ describe("after signing: submission and execution failures", () => {
     expect(fx.relayer.seen[1]!.data).toBe(fx.relayer.seen[0]!.data);
   });
 
-  it("EC-19 replaced transaction: a different transaction consumed the nonce, owner unchanged: FAILED, rotation at the next nonce", async () => {
-    const fx = await setup();
+  it("EC-19 (V1, no guard) replaced transaction: a different transaction consumed the nonce, owner unchanged: FAILED, rotation at the next nonce", async () => {
+    // With the rotation guard the replacement cannot execute without rotating (guard.test.ts, 04 EC-49)
+    const fx = await setup({ rotationGuard: false });
     const client = fx.newClient({ receiptTimeoutMs: 1_000 });
     fx.relayer.script = ["drop"];
     const err = await client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
@@ -449,8 +450,9 @@ describe("compromise, bypass and configuration drift", () => {
     expect(isContingencyError(await fx.client.execute(fx.transfer(fx.counterparty, 1n)).catch((e) => e), "HALTED")).toBe(true);
   });
 
-  it("EC-29 active key signs outside the SDK without changing owner (installs a fallback handler): compromise, not drift", async () => {
-    const fx = await setup();
+  it("EC-29 (V1, no guard) active key signs outside the SDK without changing owner (installs a fallback handler): compromise, not drift", async () => {
+    // With the rotation guard this transaction reverts on chain (guard.test.ts, 04 EC-49)
+    const fx = await setup({ rotationGuard: false });
     const setHandler: InnerCall = {
       to: fx.arch.operatorSafe,
       value: 0n,

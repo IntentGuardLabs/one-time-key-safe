@@ -116,7 +116,13 @@ export interface Fixture {
 }
 
 export async function localFixture(
-  opts: { keyManager?: "local" | "kms" | KeyManager; confirmations?: number; receiptTimeoutMs?: number } = {},
+  opts: {
+    keyManager?: "local" | "kms" | KeyManager;
+    confirmations?: number;
+    receiptTimeoutMs?: number;
+    /** Install KeyRotationGuard (default true); false = V1 deployment, rotation enforced by the SDK only. */
+    rotationGuard?: boolean;
+  } = {},
 ): Promise<Fixture> {
   const anvil = await startAnvil();
   await etchCanonical(anvil);
@@ -161,6 +167,7 @@ export async function localFixture(
       },
     ],
     saltNonce: 1n,
+    rotationGuard: opts.rotationGuard ?? true,
   });
   admins.splice(0, 2, ...replacements); // the signing admins were replaced by the configuration transaction
   await pc.waitForTransactionReceipt({
@@ -185,6 +192,7 @@ export async function localFixture(
     operatorSafe: arch.operatorSafe,
     zodiacRoles: arch.zodiacRoles,
     roleKey: ROLE_KEY,
+    ...(arch.rotationGuard ? { rotationGuard: arch.rotationGuard } : {}),
     keyManager,
     relayer,
     store,

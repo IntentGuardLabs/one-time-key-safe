@@ -31,6 +31,7 @@ import {
 } from "./admin.js";
 import { ContingencyError, isContingencyError } from "./errors.js";
 import { buildExposureReport } from "./exposure.js";
+import { isUsedByGuard } from "./guard.js";
 import { activeKeyExposure, DEFAULT_EXPOSURE_ALERTS, escalates, exposureLevel, signedAtOf } from "./monitor.js";
 import { checkPolicy, encodeRolesCall, revocationActions, ROLES_CONFIG_EVENTS } from "./roles.js";
 import {
@@ -122,6 +123,7 @@ export class ContingencyClient {
       operatorSafe: getAddress(cfg.operatorSafe),
       zodiacRoles: getAddress(cfg.zodiacRoles),
       roleKey: cfg.roleKey,
+      ...(cfg.rotationGuard ? { rotationGuard: getAddress(cfg.rotationGuard) } : {}),
     };
     // No signed payload in any log line (01 rule 9, 04 EC-45)
     const inner = cfg.logger ?? silent;
@@ -1474,17 +1476,25 @@ export class ContingencyClient {
       throw new ContingencyError("SUCCESSOR_UNAVAILABLE", (e as Error).message);
     }
     const address = getAddress(ref.address);
-    const [kmAddress, code, txCount, s] = await Promise.all([
+    const guard = this.deployment.rotationGuard;
+    const [kmAddress, code, txCount, s, usedOnChain] = await Promise.all([
       this.cfg.keyManager.getAddress(ref.keyId),
       this.publicClient.getCode({ address }),
       this.publicClient.getTransactionCount({ address }),
       this.store.read(),
+      // Gate 3b (04 EC-52): the guard would reject a rotation to an owner it has registered as used
+      guard ? isUsedByGuard(this.publicClient, guard, this.deployment.operatorSafe, address) : Promise.resolve(false),
     ]);
     const known = Object.values(s.keys).some((k) => k.address === address || k.keyId === ref.keyId);
-    if (known || (code && code !== "0x") || txCount > 0 || getAddress(kmAddress) !== address) {
+    if (known || (code && code !== "0x") || txCount > 0 || usedOnChain || getAddress(kmAddress) !== address) {
       // EC-4: never retire a keyId the SDK already tracks (it may be the active key)
       if (!s.keys[ref.keyId]) await this.cfg.keyManager.retireKey(ref.keyId).catch(() => undefined);
-      throw new ContingencyError("KEY_REUSE", `successor ${address} is not fresh`, { known, hasCode: Boolean(code && code !== "0x"), txCount });
+      throw new ContingencyError("KEY_REUSE", `successor ${address} is not fresh`, {
+        known,
+        hasCode: Boolean(code && code !== "0x"),
+        txCount,
+        ...(guard ? { usedOnChain } : {}),
+      });
     }
     await this.store.update((st) => {
       st.keys[ref.keyId] = newKeyRecord(ref.keyId, address, this.scope.chainId, this.scope.operatorSafe, "GENERATED");

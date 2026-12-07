@@ -9,6 +9,7 @@ export { AesGcmPayloadVault } from "./vault.js";
 export { LocalRelayer } from "./relayer.js";
 export { toEthereumSignature, parseDer, encodeDer } from "./signature.js";
 export { verifyConfiguration, captureBaseline, type Deployment } from "./verify.js";
+export { ROTATION_GUARD, rotationGuardAbi, isUsedByGuard } from "./guard.js";
 export { buildExposureReport, safeSigners, treasuryOwnerExposure } from "./exposure.js";
 export {
   executeAdminOperation,
@@ -25,6 +26,7 @@ export {
   deploySafe,
   deployerRelayer,
   deployRoles,
+  deployRotationGuard,
   execSafeAsOwners,
   type ArchitectureDeployment,
   type Deployer,

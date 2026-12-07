@@ -15,14 +15,16 @@ This document is the root reference for how this project is structured and how d
 ├── docs/                          ARCHITECTURE, THREAT_MODEL, VALIDATION, GAS_REPORT (+ bench-results.json)
 ├── research/
 │   └── 01-key-exposure-baseline/  completed exposure study (Python pipeline, own README/REPORT; data/ not committed)
-├── foundry/                       contract-level validation, canonical bytecode only
+├── foundry/                       contract-level validation against canonical bytecode
 │   ├── canonical/                 verified mainnet runtime code + Roles compiler inputs
+│   ├── lib/forge-std/             git submodule
+│   ├── src/KeyRotationGuard.sol   the one added contract: rotation guard on the Operator Safe (not audited)
 │   ├── src/mocks/MockERC20.sol    test-only token
-│   └── test/                      Validation, Authorization, Atomicity, Adversarial, AdminRotation, ForkAave
+│   └── test/                      Validation, Authorization, Atomicity, Adversarial, AdminRotation, RotationGuard, ForkAave
 ├── sdk/                           TypeScript SDK (@intentguard/contingency-sdk)
-│   ├── src/                       client, admin, safe, roles, verify, exposure, keys/, store/, deploy, policy, canonical
-│   ├── test/                      unit, lifecycle, failures (EC-1…29), admin (EC-30…35), fork/
-│   ├── scripts/                   deploy, bench, snapshot-canonical
+│   ├── src/                       client, admin, safe, roles, verify, exposure, keys/, store/, deploy, policy, canonical, guard (+ generated guard-artifact)
+│   ├── test/                      unit, lifecycle, failures (EC-1…29), admin (EC-30…35), integrations, custody, admin-builder, guard (EC-49…53), fork/
+│   ├── scripts/                   deploy, bench, snapshot-canonical, sync-guard
 │   └── examples/                  local-demo, fork-aave-demo, app/treasury-cli, policies/, lib/
 └── reports/                       specialist agent outputs (not committed)
 ```

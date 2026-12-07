@@ -155,6 +155,7 @@ describe("bootstrap and existing Treasuries", () => {
       operatorSafe: arch.operatorSafe,
       zodiacRoles: arch.zodiacRoles,
       roleKey: ROLE_KEY,
+      ...(arch.rotationGuard ? { rotationGuard: arch.rotationGuard } : {}),
       keyManager,
       relayer: new LocalRelayer(wallet(anvil, DEV_KEYS[1]), pc),
       store: new FileStateStore(join(dir, "state"), { chainId: anvil.chainId, operatorSafe: arch.operatorSafe }),

@@ -14,6 +14,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { rolesAbi, safeAbi } from "./abi.js";
+import { ROTATION_GUARD } from "./guard.js";
 import {
   eip1167Code,
   ROLES_V2_MASTERCOPY,
@@ -30,6 +31,8 @@ export interface Deployment {
   operatorSafe: Address;
   zodiacRoles: Address;
   roleKey: Hex;
+  /** KeyRotationGuard on the Operator Safe; undefined for a V1 deployment (no guard). */
+  rotationGuard?: Address;
 }
 
 const sorted = (xs: readonly Address[]) => [...xs].map((x) => getAddress(x)).sort();
@@ -78,7 +81,19 @@ export async function verifyConfiguration(
     add("operator-owner-is-active-key", op.owners.length === 1 && op.owners[0] === getAddress(opts.expectedOwner), `expected ${opts.expectedOwner}`);
   }
   add("operator-no-modules", op.modules.length === 0, `modules ${op.modules.join(",") || "none"}`);
-  add("operator-no-guard", op.guard === zeroAddress, `guard ${op.guard}`);
+  if (d.rotationGuard) {
+    // 03 key-rotation-guard.md: rotation is enforced on chain by this guard; it cannot be removed through the Safe
+    const expected = getAddress(d.rotationGuard);
+    add("operator-rotation-guard", op.guard === expected, `guard ${op.guard}, expected ${expected}`);
+    const guardCode = await client.getCode({ address: expected, blockNumber: block });
+    add(
+      "operator-guard-code",
+      !!guardCode && keccak256(guardCode) === ROTATION_GUARD.runtimeCodeHash,
+      `KeyRotationGuard runtime code ${guardCode ? keccak256(guardCode) : "missing"}`,
+    );
+  } else {
+    add("operator-no-guard", op.guard === zeroAddress, `guard ${op.guard} (V1 deployment: rotation enforced by the SDK only)`);
+  }
   add(
     "operator-no-fallback-handler",
     op.fallbackHandler === zeroAddress,
@@ -233,8 +248,8 @@ export async function verifyExecution(
   add("roles-owner-unchanged", getAddress(rolesOwner) === pre.rolesOwner, `owner ${rolesOwner}`);
   add(
     "operator-still-bare",
-    opState.modules.length === 0 && opState.guard === zeroAddress && opState.fallbackHandler === zeroAddress,
-    "no modules, guard or fallback handler",
+    opState.modules.length === 0 && opState.guard === (d.rotationGuard ? getAddress(d.rotationGuard) : zeroAddress) && opState.fallbackHandler === zeroAddress,
+    d.rotationGuard ? "no modules or fallback handler; rotation guard in place" : "no modules, guard or fallback handler",
   );
   return checks;
 }

@@ -2,17 +2,22 @@
 
 Design rationale and security properties: [THREAT_MODEL.md](THREAT_MODEL.md). Verification and test inventory: [VALIDATION.md](VALIDATION.md). Normative specifications: [`blueprints/`](../blueprints/README.md) (lifecycle 01, types 02, contract interfaces 03, failure modes 04, storage 05).
 
-## 1. Contracts (all pre-existing, unmodified)
+## 1. Contracts (Safe and Zodiac unmodified; one added guard)
 
 | Component | Contract | Configuration |
 |---|---|---|
 | Treasury Safe | Safe v1.4.1 proxy | M-of-N administrators, each replaced by a fresh address in the transaction where it signs; `CompatibilityFallbackHandler`; Roles enabled as a module |
 | Zodiac Roles | Roles V2.1.0 proxy (ModuleProxyFactory) | `owner = avatar = target = Treasury`; one role, scoped by the admins |
-| Operator Safe | Safe v1.4.1 proxy | threshold 1, one owner; **no modules, no guard, no fallback handler**; sole member of the role |
+| Operator Safe | Safe v1.4.1 proxy | threshold 1, one owner; **guard = `KeyRotationGuard`; no modules, no fallback handler**; sole member of the role |
+| KeyRotationGuard | new (`foundry/src/KeyRotationGuard.sol`), one instance per chain (ERC-2470 CREATE2) | Safe v1.4.1 transaction guard on the **Operator Safe only**: rejects any transaction that does not replace the signing owner with an owner the Safe never had, or that adds an owner, module, fallback handler or another guard ([spec](../blueprints/03-api-contracts/key-rotation-guard.md)) |
 | Ephemeral key K_n | secp256k1 key in a `KeyManager` | sole Operator Safe owner; holds no ETH; never sends a transaction |
 | Submitter | any account or service: the customer's signer, wallet, custodian or relayer | submits the built payload (`OperatorSafe.execTransaction`) and pays gas; holds no role |
 
-The contracts used are Safe singleton, proxy factory, MultiSendCallOnly, CompatibilityFallbackHandler, SimulateTxAccessor, the Roles mastercopy with its Integrity and Packer libraries, ModuleProxyFactory, and the ERC-2470 factory. Each is pinned by address and runtime code hash in [`sdk/src/canonical.ts`](../sdk/src/canonical.ts) and [`foundry/canonical/mainnet.json`](../foundry/canonical/mainnet.json). No new contracts are written. The only Solidity in the repository is a test-only `MockERC20` and test code.
+The canonical contracts used are Safe singleton, proxy factory, MultiSendCallOnly, CompatibilityFallbackHandler, SimulateTxAccessor, the Roles mastercopy with its Integrity and Packer libraries, ModuleProxyFactory, and the ERC-2470 factory. Each is pinned by address and runtime code hash in [`sdk/src/canonical.ts`](../sdk/src/canonical.ts) and [`foundry/canonical/mainnet.json`](../foundry/canonical/mainnet.json); none is modified.
+
+The one contract this project adds is `KeyRotationGuard` (about 130 lines, no owner, no admin function, not upgradeable, **not audited**). Its compiled artifact is pinned in [`sdk/src/guard-artifact.ts`](../sdk/src/guard-artifact.ts) (runtime code hash checked by `verifyConfiguration()`). It is deliberately *not* on the Treasury: a defect there could lock the assets, existing Treasuries would have to change, and a Safe v1.4.1 guard does not see module transactions (the Zodiac path) anyway (`RotationGuard.t.sol::test_moduleTransactions_areNotGuarded`). On the Operator Safe, the worst a defect can do is make the Operator Safe unusable; the admins then revoke its role and assign a new one, and nothing moves. The other Solidity in the repository is a test-only `MockERC20` and test code.
+
+Deployments without the guard (`deployArchitecture({ rotationGuard: false })`, V1) are still supported; rotation is then enforced by the SDK only.
 
 ## 2. One operation
 
@@ -35,14 +40,20 @@ Every call reverts the whole transaction on failure:
 
 So the financial calls and the owner swap are atomic. `rotateKey()` is the same transaction with k = 0.
 
+The guard wraps the execution:
+- `checkTransaction`, before execution, requires CALL or a DELEGATECALL to MultiSendCallOnly, zero `safeTxGas` / `gasPrice`, and a single owner. It records that owner (K_n) and marks it used.
+- `checkAfterExecution`, after execution, requires a single owner other than K_n that was never used, threshold 1, the guard still installed, no module and no fallback handler.
+
+Either hook failing reverts everything, including the financial calls. This holds for any transaction the Operator Safe executes, built by the SDK or not.
+
 ## 3. Bootstrap (no CREATE2 circularity)
 
 `deployArchitecture()` in [`sdk/src/deploy.ts`](../sdk/src/deploy.ts):
 
 1. Deploy the Treasury Safe (admins, threshold, fallback handler).
 2. Deploy Roles through ModuleProxyFactory, with `owner = avatar = target = Treasury`.
-3. Deploy the Operator Safe owned by the deployer, with no fallback handler. Its address is now known.
-4. `KeyManager.generateKey({chainId, operatorSafe})` produces K0. The deployer swaps itself out for K0 (`bootstrapRotation`). K0 has never signed.
+3. Deploy `KeyRotationGuard` through the ERC-2470 factory if it is not on the chain yet. Deploy the Operator Safe owned by the deployer, with no fallback handler; its address is now known. The deployer signs `setGuard(guard)` in its own transaction (`installGuard`); the guard does not check the transaction that installs it.
+4. `KeyManager.generateKey({chainId, operatorSafe})` produces K0. The deployer swaps itself out for K0 (`bootstrapRotation`). This is the first guarded transaction: the guard registers the deployer as used, so no later rotation can return to it. K0 has never signed.
 5. The Treasury admins sign one batch: enable Roles as a module, assign the role to the Operator Safe, scope the permissions (planned offline with `zodiac-roles-sdk` 3.4.8), **and replace every signing admin with a fresh address** (`swapOwner` per signer). This is an ordinary admin operation (§3.1).
 
 The client then runs `initialize(K0)`, which records K0 as `ACTIVE_UNEXPOSED`, captures a configuration baseline and the Operator Safe nonce, and runs `verifyConfiguration()`.
@@ -91,7 +102,9 @@ sdk/src/
   client.ts      ContingencyClient: gates, signing, submission, settlement, recovery, finality, alerts
   safe.ts        MultiSend encoding, Safe tx building, EIP-712 hash, simulateAndRevert via SimulateTxAccessor
   roles.ts       Roles call encoding, policy pre-check (eth_call as the Operator Safe), membership slot, revocation actions
-  verify.ts      configuration checks (25), baseline, post-execution verification
+  verify.ts      configuration checks (26 with the guard, 25 without), baseline, post-execution verification
+  guard.ts       KeyRotationGuard: ABI, deterministic address, used-registry lookup (Gate 3b)
+  guard-artifact.ts  compiled guard (generated by `pnpm sync:guard`; a unit test compares it with the Foundry build)
   exposure.ts    exposure report (key history, windows, Treasury admin exposure, outstanding payloads)
   monitor.ts     exposure durations and alert levels (escalation)
   vault.ts       PayloadVault (AesGcmPayloadVault), payload AADs, redaction of payload-sized hex
@@ -102,7 +115,8 @@ sdk/src/
   state.ts       key state machine (KEY_TRANSITIONS), operation status
   admin.ts       Treasury admin operations: planOwnerReplacements, prepareAdminOperation, prepareTreasuryConfiguration,
                  executeAdminOperation, verifyAdminExecution (shared checks used by the client's admin builder)
-  deploy.ts      deployArchitecture (configuration + admin rotation), deployerRelayer, execSafeAsOwners (tests only)
+  deploy.ts      deployArchitecture (guard installation, configuration + admin rotation), deployRotationGuard, deployerRelayer,
+                 execSafeAsOwners (tests only)
   policy.ts      planRole (zodiac-roles-sdk), forbidden-target check
   canonical.ts   pinned addresses and code hashes
 ```
@@ -111,6 +125,7 @@ sdk/src/
 
 ```ts
 const sdk = new ContingencySDK({ chainId, rpcUrl | publicClient, treasurySafe, operatorSafe, zodiacRoles, roleKey,
+                                rotationGuard,                                    // from deployArchitecture; omit only for V1
                                 keyManager, stateStore, payloadVault, relayer?,   // ContingencySDK = ContingencyClient
                                 exposureAlerts?: { warningAfterMs, criticalAfterMs },
                                 finality?: { confirmations }, receiptTimeoutMs?, onAlert?, logger? });
@@ -122,7 +137,7 @@ await sdk.settle(txHash);                     // after the customer submitted b.
 await sdk.recover();                          // reconcile with the chain; returns { submit } when a payload must be (re)submitted
 await sdk.simulate(calls);                    // policy check + unsigned whole-batch simulation; signs nothing
 await sdk.finalize();                         // retire keys whose removal reached finality
-await sdk.verifyConfiguration();              // 25 checks (see VALIDATION.md)
+await sdk.verifyConfiguration();              // 26 checks with the guard (see VALIDATION.md)
 await sdk.getStatus();                        // also the monitoring tick: raises due exposure alerts
 await sdk.getExposureReport();                // includes outstanding signed payloads and their age
 await sdk.buildAdminTransaction(request);     // admin builder (§3.1): → finalizeAdminTransaction → submit → settleAdminTransaction
@@ -166,7 +181,7 @@ The submitter's own tooling fills `from`, nonce, gas and fees; the payload delib
 1. The on-chain owner is exactly `[active key]`, the threshold is 1, and the nonce equals `expectedOperatorNonce`. Otherwise: `COMPROMISED`, halt.
 2. `verifyConfiguration()`. Otherwise: halt with `CONFIGURATION_DRIFT`.
 3. Policy pre-check per call. Otherwise: `POLICY_VIOLATION`, and no key is generated.
-4. Generate and persist the successor; build the transaction; simulate it unsigned; cross-check the hash. Otherwise: `SIMULATION_FAILED` / `HASH_MISMATCH`, and the successor is abandoned.
+4. Generate and persist the successor. It must have no code, no sent transaction, be unknown to the store and, with the guard, not be in the guard's used registry (Gate 3b, `KEY_REUSE`). Build the transaction; simulate it unsigned; cross-check the hash. Otherwise: `SIMULATION_FAILED` / `HASH_MISMATCH`, and the successor is abandoned. The unsigned simulation (`simulateAndRevert`) does not run the guard. The SDK's transaction shape always satisfies the guard (DELEGATECALL to MultiSendCallOnly, zero refund fields, fresh successor).
 5. Sign, then persist the signature and the exact calldata *before* returning the payload.
 6. The customer submits the payload (or `Relayer.submit` in `execute*`); `settle(txHash)` attributes the transaction and waits for the receipt.
 7. Settle by Safe events and post-state, not by receipt status alone. Run post-execution checks; the successor becomes active.
@@ -194,8 +209,8 @@ Transitions are enforced by `KEY_TRANSITIONS` in [`sdk/src/state.ts`](../sdk/src
 
 | Phase | Architecture | New contracts | Status |
 |---|---|---|---|
-| V1 | Safe + Zodiac + SDK-enforced rotation | 0 | this repository |
-| V2 | Mandatory rotation through a dedicated guard | potentially 1 | not started. Motivated by the bypass limitations in THREAT_MODEL.md §3.3 (an active operator can execute without rotating) |
+| V1 | Safe + Zodiac + SDK-enforced rotation | 0 | supported (`rotationGuard: false`) |
+| V2 | Mandatory rotation on chain: `KeyRotationGuard` on the Operator Safe | 1 (guard only; Safe and Zodiac unmodified) | **this repository, default since 2026-12-07**; tested, not audited |
 | V3 | Hash-based or post-quantum authorization | depends on implementation | not started |
 
 The Treasury delegates to a persistent contract identity (the Operator Safe), not to an ephemeral key. Changing how that identity authenticates (rotating ECDSA keys now, a guard or a different signature scheme later) never requires changing the Treasury's Zodiac configuration.

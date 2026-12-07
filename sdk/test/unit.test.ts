@@ -169,3 +169,20 @@ describe("MultiSend encoding", () => {
     expect(data).toContain(`00${scope.operatorSafe.slice(2).toLowerCase()}${"0".repeat(63)}1${"0".repeat(63)}2abcd`);
   });
 });
+
+describe("rotation guard artifact (blueprints/03 key-rotation-guard.md)", () => {
+  it("matches the Foundry build of foundry/src/KeyRotationGuard.sol; address follows from the creation code", async () => {
+    const { artifact } = await import("./helpers/anvil.js");
+    const { readFileSync: read } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const { getContractAddress, zeroHash } = await import("viem");
+    const { ROTATION_GUARD, ERC2470_SINGLETON_FACTORY } = await import("../src/index.js");
+    const built = artifact("KeyRotationGuard");
+    expect(ROTATION_GUARD.creationCode, "run `pnpm sync:guard` after changing the contract").toBe(built.bytecode);
+    const out = JSON.parse(read(resolve(__dirname, "../../foundry/out/KeyRotationGuard.sol/KeyRotationGuard.json"), "utf8"));
+    expect(ROTATION_GUARD.runtimeCodeHash).toBe(keccak256(out.deployedBytecode.object));
+    expect(ROTATION_GUARD.address).toBe(
+      getContractAddress({ opcode: "CREATE2", from: ERC2470_SINGLETON_FACTORY.address, salt: zeroHash, bytecode: built.bytecode }),
+    );
+  });
+});

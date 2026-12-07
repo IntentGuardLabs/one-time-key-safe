@@ -4,18 +4,18 @@ Source of truth for all design decisions. Agents read these before writing code.
 
 Scope: the contingency SDK (`sdk/`) and its contract-level validation (`foundry/`). The completed empirical study in `research/01-key-exposure-baseline/` has its own README and is not governed by these files.
 
-API contracts: `03-api-contracts/safe-v1.4.1.md`, `03-api-contracts/zodiac-roles-v2.1.md` (on-chain contracts, not HTTP services). The SDK exposes no provider interface: it returns transaction payloads that the customer's own tooling submits (01).
+API contracts: `03-api-contracts/safe-v1.4.1.md`, `03-api-contracts/zodiac-roles-v2.1.md`, `03-api-contracts/key-rotation-guard.md` (on-chain contracts, not HTTP services; the guard is the one contract this project adds). The SDK exposes no provider interface: it returns transaction payloads that the customer's own tooling submits (01).
 
 ## Index
 
 | # | File | Governs | Last Updated |
 |---|------|---------|--------------|
-| 01 | `01-pipeline-orchestration.md` | Execution flow, concurrency, retries, state machine | 2026-12-06 |
-| 02 | `02-data-contracts.md` | Every module's input/output schema with exact types | 2026-12-06 |
-| 03 | `03-api-contracts/{service}.md` | Raw API request/response shapes per external service | 2026-12-06 |
-| 04 | `04-edge-cases.md` | Every failure mode → detection → resolution → user visibility | 2026-12-06 |
-| 05 | `05-database-schema.md` | Storage tables, cache TTLs, keys, query patterns | 2026-12-06 |
-| 06 | `06-ui-states.md` | What the user sees at each stage | 2026-12-06 |
+| 01 | `01-pipeline-orchestration.md` | Execution flow, concurrency, retries, state machine | 2026-12-07 |
+| 02 | `02-data-contracts.md` | Every module's input/output schema with exact types | 2026-12-07 |
+| 03 | `03-api-contracts/{service}.md` | Raw API request/response shapes per external service | 2026-12-07 |
+| 04 | `04-edge-cases.md` | Every failure mode → detection → resolution → user visibility | 2026-12-07 |
+| 05 | `05-database-schema.md` | Storage tables, cache TTLs, keys, query patterns | 2026-12-07 |
+| 06 | `06-ui-states.md` | What the user sees at each stage | 2026-12-07 |
 
 ## How to Use
 

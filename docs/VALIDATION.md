@@ -1,6 +1,6 @@
 # Validation — Versions, Tests, Assumptions, Open Issues
 
-How to reproduce everything here: see [README](../README.md#reproduce). Status as of 2026-12-06 (Treasury administrative key rotation and the builder API added; the EIP-1193 provider added and removed the same day; review follow-up of the builder API: admin builder, sealed payloads, exposure monitoring; everything else as of 2026-12-05).
+How to reproduce everything here: see [README](../README.md#reproduce). Status as of 2026-12-07: mandatory rotation enforced on chain by `KeyRotationGuard` on the Operator Safe (tested, **not audited**). Before that, as of 2026-12-06 (Treasury administrative key rotation and the builder API added; the EIP-1193 provider added and removed the same day; review follow-up of the builder API: admin builder, sealed payloads, exposure monitoring; everything else as of 2026-12-05).
 
 ## 1. Contract versions (verified, not assumed)
 
@@ -19,6 +19,12 @@ All addresses are Ethereum mainnet canonical deployments. The runtime code of ea
 | ModuleProxyFactory | `0x000000000000aDdB49795b0f9bA5BC298cDda236` | `0x01623cbc…f21e` | `@gnosis-guild/zodiac-core` 4.3.1 init code (runtime part) |
 | ERC-2470 SingletonFactory | `0xce0042B868300000d44A59004Da54A005ffdcf9f` | `0xc4d5542b…a807` | EIP-2470 keyless deployment (Roles' `WriteOnce` storage uses it) |
 
+The one contract this repository adds:
+
+| Contract | Address | Runtime code hash | Provenance |
+|---|---|---|---|
+| `KeyRotationGuard` (`foundry/src/KeyRotationGuard.sol`) | `0xfC932f036A7dc7e90E3eEeC6FB7F16AFAA2719b5` on every chain where it is deployed (ERC-2470 factory, CREATE2 salt 0) | `0xea7ac655…53b6` | built here with solc 0.8.28+commit.7893614a (cancun, optimizer as in `foundry.toml`). **Not deployed on any public network, not audited.** `pnpm sync:guard` copies the build into `sdk/src/guard-artifact.ts`; `unit.test.ts` fails if the two drift; `verifyConfiguration()` checks the deployed code hash (`operator-guard-code`) |
+
 The compiler inputs are kept in `foundry/canonical/roles-v2.1.0-compiler-inputs.json`. Each environment checks the hashes:
 - local tests etch only a snapshot whose hashes verify;
 - fork tests compare the *live* mainnet code at the fork block (`Base.t.sol::canonical(false)`, `aave.fork.test.ts`);
@@ -32,11 +38,11 @@ Choices:
 Pinned toolchain:
 - Node 22.22.0, pnpm, TypeScript 5.9.3, viem 2.58.8, vitest 4.1.12, tsx 4.23.15, `@safe-global/safe-deployments` 1.37.68, `zodiac-roles-sdk` 3.4.8;
 - submission compatibility tests and the example only (dev dependencies): web3 4.16.0, ethers 6.17.0;
-- Foundry 1.5.1 (solc 0.8.28, EVM cancun), forge-std 1.17.0.
+- Foundry 1.5.1 (solc 0.8.28, EVM cancun), forge-std 1.17.0 (git submodule, commit `15b2df92`).
 
 ## 2. Contract-level validation (Foundry, before the SDK)
 
-`foundry/test/`, canonical bytecode, no custom contracts (`MockERC20` is test-only). **43 tests.** Run the fork tests with `MAINNET_RPC_URL` or `WEB3_INFURA_PROJECT_ID` set; without one they skip.
+`foundry/test/`, canonical bytecode; the only non-canonical contracts are `KeyRotationGuard` (under test) and the test-only `MockERC20`. **63 tests.** Run the fork tests with `MAINNET_RPC_URL` or `WEB3_INFURA_PROJECT_ID` set; without one they skip.
 
 | File | Tests | Covers |
 |---|---|---|
@@ -45,6 +51,7 @@ Pinned toolchain:
 | `Atomicity.t.sol` | 5 | insufficient-gas sweep is all-or-nothing; wrong nonce; `safeTxGas ≠ 0` gives receipt success + Safe `ExecutionFailure`; reverted signed tx stays replayable until its nonce is consumed; drop + identical re-broadcast |
 | `Adversarial.t.sol` | 7 | operator bypasses rotation; operator replaces its own owner but cannot expand permissions; arbitrary DELEGATECALL from the Operator Safe stays bounded; **fallback handler opens the EIP-1271 signed-module path**; EOA-signed module tx rejected; admins revoke; admins replace the Operator Safe |
 | `AdminRotation.t.sol` | 5 | Treasury admin operations that replace their signers: bootstrap configuration + rotation of both signers, then the operator path through it; thresholds 1-of-1, 2-of-3, 3-of-5, 4-of-7, 5-of-5 with signers at head, tail and adjacent list positions (positions preserved); three consecutive operations, each signed by the previous one's replacements; failed rotation (wrong predecessor GS205, duplicate owner GS204) reverts the admin calls too, nonce unconsumed, then superseded by a rotation-only transaction at the same nonce; existing Treasury with a position and policy, all three owners replaced (2 sign), balances/module/policy untouched |
+| `RotationGuard.t.sol` | 20 | `KeyRotationGuard` on an Operator Safe whose `setGuard` the bootstrap owner signed and whose bootstrap rotation ran under the guard: installation and registry; operation with rotation; rotation only (MultiSendCallOnly or direct call); every attempt in the table below; nested execution; calling the hooks from inside a transaction (`NoPrecheck` / GS013); direct hook calls by others harmless; failed financial call reverts everything; a rejected signed transaction never passes later; five consecutive operations; defective guard (admins revoke the role and assign a new Operator Safe, assets untouched); module transactions are not guarded (why modules are forbidden) |
 | `ForkAave.t.sol` | 2 | mainnet fork at 26,560,184: wstETH supply/withdraw/WETH borrow with K0→K3 rotation, position stays on the Treasury, retired keys rejected; policy blocks value extraction |
 
 ## 3. SDK validation (vitest against Anvil)
@@ -53,9 +60,10 @@ Pinned toolchain:
 
 | File | Tests | Covers |
 |---|---|---|
-| `unit.test.ts` | 15 | DER/high-s → low-s r‖s‖v normalization; local key store (encryption at rest, 0600, scoping, retirement tombstones, wrong passphrase); mock KMS (normalization, outages); state store (bigint round-trip, concurrent updates, scope check, locks and stale locks); key state machine; MultiSend encoding. (The local EIP-712 hash is cross-checked against `Safe.getTransactionHash` on chain before every signature, gate 4) |
-| `lifecycle.test.ts` | 10 | deploy + 25 configuration checks; atomic execute + rotate; consecutive/batch/rotation-only; retirement at finality; policy rejections before key generation; unsigned simulation failure; exposure report; no key material in store/logs; replay rejected; mock KMS with DER/high-s signatures |
-| `failures.test.ts` | 21 | every case below |
+| `unit.test.ts` | 16 | DER/high-s → low-s r‖s‖v normalization; local key store (encryption at rest, 0600, scoping, retirement tombstones, wrong passphrase); mock KMS (normalization, outages); state store (bigint round-trip, concurrent updates, scope check, locks and stale locks); key state machine; MultiSend encoding; guard artifact equals the Foundry build (creation code, runtime hash, address). (The local EIP-712 hash is cross-checked against `Safe.getTransactionHash` on chain before every signature, gate 4) |
+| `lifecycle.test.ts` | 10 | deploy + 26 configuration checks (25 for a V1 deployment); atomic execute + rotate; consecutive/batch/rotation-only; retirement at finality; policy rejections before key generation; unsigned simulation failure; exposure report; no key material in store/logs; replay rejected; mock KMS with DER/high-s signatures |
+| `failures.test.ts` | 21 | every case below. EC-19 and EC-29 run on a V1 deployment (`rotationGuard: false`): with the guard, the out-of-band transactions they need revert (`guard.test.ts`) |
+| `guard.test.ts` | 4 | rotation guard through the SDK (04 EC-49…53): installed by `deployArchitecture` at its deterministic address, `operator-rotation-guard` / `operator-guard-code` pass, bootstrap owner registered; transactions the active key signs outside the SDK (operation without rotation, fallback handler, module, guard removal, rotation back to the bootstrap owner) revert with the expected error, nonce and owners unchanged, SDK continues; configuration mismatch (no guard expected, other guard); successor already in the guard registry → `KEY_REUSE` before signing |
 | `admin.test.ts` | 15 | Treasury admin operations (04 EC-30…35): bootstrap rotation; existing Treasury with a position, an owner added later (non-trivial list order) and an exposed non-signer (refused, then all replaced; operator works); planner prev pointers; 1-of-1 … 4-of-7; three consecutive operations through the client (no drift; eth_sign and raw signatures); revocation while halted; ten refusal cases + simulation failure; undeclared/duplicate/short signatures; Treasury changed after prepare; mined revert then identical re-broadcast; relayer down then rotation-only supersede; idempotent re-run |
 | `custody.test.ts` | 7 | payload custody and exposure monitoring (01 rule 9, 04 EC-43…46): `payloadVault` required; `state.json` holds neither the payload nor the bare signature; the sealed blob opens only with its key and its own record (AAD) and not after tampering; a relayer error quoting the payload is redacted from logs, alerts, the halt reason and the error; recovery after `RECOVERY_FAILED` completes; counters persist across `recover()` calls; cancellation stays pending until the rotation executes; a mined-reverted recovery rotation is handed back identically; `EXPOSURE_DURATION` warning then critical (with revocation actions), once each, persisted across restarts; `getStatus()` read-only while another process holds the lock; vault that cannot open the payload: settle by receipt, recover by rotation-only |
 | `admin-builder.test.ts` | 4 | administrative builder (01, 04 EC-47/48): build → owners sign → finalize → viem submits → settle; payload exactly `{ to: Treasury, value: 0n, data }`, sealed, idempotent; signers replaced; baseline re-captured, operator path continues; second build refused while a payload is pending; partial rotation-only refused; rotation-only cancel supersedes, original can never execute; admin signers' exposure alert (no admin actions); unrelated hash; mined revert → identical payload again → settled; refusals (not built by the builder, abandoned by a newer build, undeclared signer); relayer path settles the builder record |
@@ -85,7 +93,26 @@ Pinned toolchain:
 | Chain reorganization | — | failures EC-14 (`anvil_reorg`: rotation reorganized away, re-broadcast, executes exactly once) |
 | Receipt success but Safe execution failure | `test_safeTxGasNonZero_receiptSuccessButSafeFailure` | failures EC-20 (receipt success without our `ExecutionSuccess`) |
 | Results from events and post-state, not the receipt | — | `settle()` + `verifyExecution()`; EC-20 test |
-| Operator bypasses rotation / replaces own owner / no expansion / admins revoke | `Adversarial.t.sol` | failures EC-5/28 (detect, alert, admins revoke), EC-29 (fallback handler installed out of band) |
+| Operator bypasses rotation / replaces own owner / no expansion / admins revoke | `Adversarial.t.sol` (V1, no guard); with the guard: `RotationGuard.t.sol` | failures EC-5/28 (detect, alert, admins revoke), EC-29 (V1: fallback handler installed out of band); guard EC-49 (reverted on chain) |
+
+### Mandatory on-chain rotation (`KeyRotationGuard`, 2026-12-07) → where it is
+
+Every row is a transaction signed by the Operator Safe's current owner and submitted directly, outside the SDK.
+
+| Attempt | Expected | Foundry (`RotationGuard.t.sol`) | SDK (`guard.test.ts`) |
+|---|---|---|---|
+| Execute without rotating | revert `OwnerNotRotated` | `test_executeWithoutRotation_reverts` | EC-49 "financial call without rotation" |
+| Rotate to the same key | revert: Safe's `swapOwner` refuses an existing owner (GS204) before the guard is consulted, surfaced as GS013 through MultiSendCallOnly; without that, the guard's `OwnerNotRotated` would apply | `test_rotateToSameKey_reverts` | — |
+| Rotate to a previously used key (an earlier operator key, or the bootstrap deployer) | revert `OwnerReused` | `test_rotateToPreviouslyUsedKey_reverts` | EC-49 "rotate back to the bootstrap owner"; EC-52 (Gate 3b refuses such a successor before signing) |
+| Remove or replace the guard | revert `GuardChanged` | `test_removeOrReplaceGuard_reverts` | EC-49 "remove the guard" |
+| Install a module | revert `ModuleEnabled` | `test_enableModule_reverts` | EC-49 "enable a module" |
+| Install a fallback handler | revert `FallbackHandlerSet` | `test_installFallbackHandler_reverts` | EC-49 "install a fallback handler" |
+| Add an owner / raise the threshold | revert `NotSingleOwner` | `test_addOwner_reverts` | — |
+| DELEGATECALL to anything but MultiSendCallOnly | revert `DelegateCallNotAllowed` | `test_delegatecallToOtherTarget_reverts` | — |
+| `safeTxGas` or `gasPrice` ≠ 0 | revert `RefundFieldsNotZero` | `test_refundFields_revert` | — |
+| Financial call fails | whole transaction reverts, nonce not consumed | `test_failedFinancialCall_revertsEverything` | — |
+| Valid rotation (with or without a financial call) | success; signer registered as used | `test_authorizedOperationWithRotation_succeeds`, `test_rotationOnly_…`, `test_consecutiveOperations_eachRotates` | every SDK test on the default fixture |
+
 
 ### Treasury administrative key rotation (review follow-up, Option B) → where it is
 
@@ -144,10 +171,14 @@ Results of the final run are in §6.
 
 | Issue | Impact | Possible resolution |
 |---|---|---|
-| Rotation is SDK-enforced (V1). An active key can execute without rotating | Detected at the next SDK call (EC-29), not prevented | V2: a guard on the Operator Safe that requires `swapOwner` in each transaction (1 new contract) |
+| `KeyRotationGuard` is not audited | The on-chain rotation invariant depends on it. A defect that rejects valid rotations makes the Operator Safe unusable (admins replace it, EC-51); a defect that accepts a bypass falls back to V1 behaviour (detected after the fact) | Independent audit before production use; formal specification |
+| The guard enforces rotation, not freshness | The active key can rotate to a key it controls; the guard accepts any owner this Safe never had | Detected at the next SDK call (EC-5/21), halt, admins revoke. Freshness stays with the `KeyManager` |
+| Out-of-band signatures for transactions the guard rejects | Nothing executes and the nonce is not consumed, so the SDK sees nothing; the key has disclosed its public key while still authorized | The SDK's next operation rotates it away; operate on a schedule |
+| V1 deployments (`rotationGuard: false`) | Rotation is SDK-enforced only; an active key can execute without rotating, detected at the next SDK call (EC-29), not prevented | Deploy with the guard (the default) |
+| Guard gas | About 52,200 gas per operation (one SSTORE in the used-owner registry plus view calls into the Safe) | Accepted: the registry is what makes rotating back to an old key impossible |
 | EC-19 policy choice: a *different* Safe transaction at our nonce, signed by the active key, is treated as a replacement (rotation-only recovery), not as compromise | The key necessarily signed something outside the SDK; an attacker holding it could race the recovery rotation | Option: treat EC-19 like EC-29 (halt + admin revocation). Kept as recovery so that legitimate external tooling does not force an admin intervention. Needs a decision |
 | `roles-config-unchanged` uses one `eth_getLogs` over the range since the baseline | Large ranges can exceed provider limits on mainnet (the Treasury signature scan of the exposure report and of admin operations is paginated in 5,000-block chunks since 2026-12-06) | Paginate it too, or index events with a subgraph or indexer |
-| Treasury owner rotation is SDK-enforced, like operator rotation | Owners can sign admin transactions with other tooling and skip rotation; the client reports the owner change as drift (EC-8) | Process: all admin changes through `prepareAdminOperation`. A Treasury guard could enforce it, at the cost of a new contract |
+| Treasury owner rotation is SDK-enforced (the guard is on the Operator Safe only) | Owners can sign admin transactions with other tooling and skip rotation; the client reports the owner change as drift (EC-8) | Process: all admin changes through `prepareAdminOperation`. An administrative guard on the Treasury could enforce it; deliberately not added, to keep new contract risk away from the Safe that holds the assets |
 | Admin exposure the SDK cannot observe | EC-31 sees only sent transactions and signatures in direct `execTransaction` calls; the default scan covers the last 50,000 blocks (`exposureScanFromBlock` widens it) | Replace every owner whose history is unknown |
 | Customer submission is outside the SDK | Exposure lasts from build to inclusion; an unsubmitted payload stays executable until its nonce is consumed; recovery without a relayer needs the customer to call `recover()` and submit; copies outside the SDK are not sealed | Build right before submitting, through private order flow; call `getStatus()` on a schedule (alerts escalate) and `recover()` when alerted; or configure a `Relayer` and use `execute*` |
 | `AesGcmPayloadVault` only | The examples derive its key from a passphrase or generate it; no KMS-backed vault ships | KMS adapter implementing `PayloadVault` (`Encrypt` / `Decrypt` with the AAD as encryption context) |
@@ -160,7 +191,7 @@ Results of the final run are in §6.
 | `LocalDevKeyManager` / `MockKmsKeyManager` only | No production key custody | KMS/HSM adapter on the `MockKmsKeyManager` pattern |
 | Zodiac allowances (rate limits) not exercised | Policies in tests use parameter conditions only | Add allowance-based policies and tests |
 | Persistent approvals outlive rotation | THREAT_MODEL residual risk | Exact-amount approvals; revoke in the same batch |
-| Not run on a public testnet | Local and fork only | Sepolia deployment (canonical Safe and Roles exist there) |
+| Not run on a public testnet | Local and fork only; `KeyRotationGuard` is deployed nowhere public | Sepolia deployment (canonical Safe and Roles exist there; the guard deploys through the ERC-2470 factory) |
 
 ## 6. Results of the final run (2026-12-06, after the review follow-up)
 

@@ -34,7 +34,9 @@ export interface ForkEnv {
   stateDir: string;
 }
 
-export async function setupForkAave(opts: { rpcUrl?: string; keyDir?: string; passphrase?: string } = {}): Promise<ForkEnv> {
+export async function setupForkAave(
+  opts: { rpcUrl?: string; keyDir?: string; passphrase?: string; /** default true; false = V1 (no guard) */ rotationGuard?: boolean } = {},
+): Promise<ForkEnv> {
   const anvil = await startAnvil({ forkUrl: opts.rpcUrl ?? mainnetRpcUrl(), forkBlock: FORK_BLOCK });
   const pc = anvil.publicClient;
   const deployer = wallet(anvil, DEV_KEYS[0]);
@@ -57,6 +59,7 @@ export async function setupForkAave(opts: { rpcUrl?: string; keyDir?: string; pa
     roleKey: AAVE_ROLE_KEY,
     permissions: aavePermissions,
     saltNonce: BigInt(Date.now()),
+    rotationGuard: opts.rotationGuard ?? true,
   });
   admins.splice(0, 2, ...replacements); // `admins` = current Treasury owners' keys
   await dealErc20(pc, anvil.testClient, WSTETH, arch.treasurySafe, parseUnits("100", 18));
@@ -67,6 +70,7 @@ export async function setupForkAave(opts: { rpcUrl?: string; keyDir?: string; pa
     operatorSafe: arch.operatorSafe,
     zodiacRoles: arch.zodiacRoles,
     roleKey: AAVE_ROLE_KEY,
+    ...(arch.rotationGuard ? { rotationGuard: arch.rotationGuard } : {}),
     keyManager,
     relayer: new LocalRelayer(wallet(anvil, DEV_KEYS[1]), pc),
     store: new FileStateStore(join(stateDir, "state"), { chainId: anvil.chainId, operatorSafe: arch.operatorSafe }),

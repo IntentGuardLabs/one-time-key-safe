@@ -1,6 +1,6 @@
 # Threat Model — Ephemeral Operator Keys for Safe + Zodiac Roles
 
-Scope: the contingency SDK (`sdk/`) and the contract architecture validated in `foundry/`. Status: proof of concept, 2026-12-05; Treasury administrative key rotation added 2026-12-06.
+Scope: the contingency SDK (`sdk/`) and the contract architecture validated in `foundry/`. Status: proof of concept, 2026-12-05; Treasury administrative key rotation added 2026-12-06; mandatory rotation enforced on chain by `KeyRotationGuard` on the Operator Safe since 2026-12-07 (tested, **not audited**).
 
 ## 1. What this protects, and against what
 
@@ -10,7 +10,7 @@ Scope: the contingency SDK (`sdk/`) and the contract architecture validated in `
 
 This work does **not** assume that any reported cryptanalytic breakthrough against secp256k1 has been independently confirmed. It also does not treat an exposed public key as proof that its private key can currently be recovered. Exposure is a dependency on an assumption, not a compromise.
 
-**Goal.** Shrink the time during which an *exposed* key still *authorizes* Treasury operations, without new smart contracts. This applies to both signing authorities: the operational key (Operator Safe owner) and the administrative keys (Treasury Safe owners).
+**Goal.** Shrink the time during which an *exposed* key still *authorizes* Treasury operations. Safe and Zodiac stay unmodified; the only added contract is one narrowly scoped guard on the Operator Safe. This applies to both signing authorities: the operational key (Operator Safe owner) and the administrative keys (Treasury Safe owners).
 
 | Setup | An exposed key stays authorized for… |
 |---|---|
@@ -20,7 +20,14 @@ This work does **not** assume that any reported cryptanalytic breakthrough again
 
 Recovery shortens the window. **It does not eliminate it.** In every case the window is at least signature disclosure to inclusion.
 
-**Primary security invariant.** After an SDK-managed operation is finalized, the operational signing key it exposed no longer has authority over the Operator Safe. This invariant is not claimed for transactions submitted outside the SDK (§3.3).
+**Primary security invariant (on chain, with the rotation guard).** No Operator Safe transaction executes successfully unless it atomically revokes the signing authority that authorized it. The owner that signed is replaced by an owner this Operator Safe never had, and the Safe stays 1-of-1 with no other authorization path (no module, no fallback handler, guard in place). This holds for every transaction, whoever builds it (the SDK, other tooling, a modified SDK, an attacker holding the active key), **assuming `KeyRotationGuard` is correct**. It is tested against the canonical bytecode (`foundry/test/RotationGuard.t.sol`) but not audited. Consequence: after a finalized operation, the key it exposed has no authority over the Operator Safe, and never will again.
+
+What the guard cannot do:
+- choose or check the successor's freshness beyond this Safe's history: generating unexposed keys stays with the `KeyManager`;
+- stop the active key from rotating to a key it controls (§3.3);
+- stop signatures from being disclosed off chain.
+
+**Without the guard (V1 deployments, `rotationGuard: false`)** the invariant holds only for transactions the SDK builds; transactions submitted outside the SDK are detected afterwards (§3.3).
 
 **Administrative invariant.** After an SDK-managed Treasury administrative operation (`buildAdminTransaction` → `finalizeAdminTransaction` → submission → `settleAdminTransaction`, or `prepareAdminOperation` → `executeAdminOperation`) is finalized, none of the Treasury owner keys whose signatures it disclosed has authority over the Treasury. Owners that did not sign are replaced too when they show exposure, unless the administrators explicitly accept them (04 EC-31). Not claimed for Treasury transactions signed with other tooling (§3.3).
 
@@ -41,7 +48,8 @@ Expected state after a successful, finalized bootstrap (`deployArchitecture` or 
 ```
 Treasury Safe (M-of-N admins) ─ module ─▶ Zodiac Roles V2.1 (owner = avatar = target = Treasury)
                                                ▲ role member
-                                     Operator Safe v1.4.1 (1-of-1; no modules, guard or fallback handler)
+                                     Operator Safe v1.4.1 (1-of-1; no modules or fallback handler)
+                                               │ guard: KeyRotationGuard (rotation required; one instance per chain)
                                                ▲ sole owner
                                      ephemeral key K_n
 ```
@@ -52,9 +60,9 @@ Every SDK-managed Treasury administrative operation (bootstrap configuration, po
 
 ## 3. Who enforces what
 
-This is the central distinction. "Consensus-enforced" properties hold for *any* transaction, whoever builds it. "SDK-enforced" properties hold only for transactions the SDK builds. Anyone holding the active key can bypass the SDK.
+This is the central distinction. "On-chain" properties hold for *any* transaction, whoever builds it. "SDK-enforced" properties hold only for transactions the SDK builds; anyone holding the active key can bypass the SDK. The rotation guard moves mandatory rotation from the second category to the first.
 
-### 3.1 Consensus-enforced (Safe v1.4.1 + Zodiac Roles V2.1 contracts)
+### 3.1 On chain (Safe v1.4.1 + Zodiac Roles V2.1, unmodified; plus `KeyRotationGuard` on the Operator Safe)
 
 | Property | Mechanism | Evidence |
 |---|---|---|
@@ -66,19 +74,25 @@ This is the central distinction. "Consensus-enforced" properties hold for *any* 
 | Financial calls and rotation in one batch are all-or-nothing | MultiSendCallOnly + `shouldRevert = true` + `safeTxGas = 0` | `test_atomicOperationAndRotation`, `test_rotationFailure_revertsFinancialOperation`, `test_insufficientGas_isAllOrNothing`, `test_failurePropagates_withShouldRevert` |
 | A DELEGATECALL from the Operator Safe can only corrupt the Operator Safe itself; the Treasury stays bounded by Roles | Roles is the only path to the Treasury | `test_arbitraryDelegatecallFromOperatorSafeIsStillBounded` |
 | Treasury admins can revoke or replace the Operator Safe without its cooperation | `assignRoles(op, [role], [false])`, `disableModule` by the Roles owner | `test_treasuryAdminsRevokeOperatorIndependently`, `test_treasuryAdminsReplaceOperatorSafe`, SDK EC-5/28 test |
+| **Guard:** every Operator Safe transaction replaces the owner that signed it, atomically with everything else it does; otherwise nothing executes | `checkTransaction` records the signer; `checkAfterExecution` requires a different sole owner (Q3); a revert in either hook reverts the transaction | `RotationGuard.t.sol::test_executeWithoutRotation_reverts`, `test_authorizedOperationWithRotation_succeeds`, `test_consecutiveOperations_eachRotates`; SDK `guard.test.ts` "EC-49" |
+| **Guard:** an owner that has signed can never become owner again (including the bootstrap deployer); each key authorizes at most one executed transaction | `used[safe][owner]` registry, set before execution, only grows (Q4); no nested execution (P1) | `test_rotateToPreviouslyUsedKey_reverts`, `test_nestedExecution_reverts`, `test_callingTheHooksFromInsideATransaction_cannotSkipTheCheck`, `test_installation` |
+| **Guard:** the Operator Safe keeps no other authorization path: 1-of-1, threshold 1, this guard, no module, no fallback handler | post-state checks Q2, Q5–Q7 | `test_addOwner_reverts`, `test_removeOrReplaceGuard_reverts`, `test_enableModule_reverts`, `test_installFallbackHandler_reverts` |
+| **Guard:** no DELEGATECALL except MultiSendCallOnly; `safeTxGas = gasPrice = 0` (a failed inner call reverts the whole transaction and consumes no nonce) | pre-checks P2, P3 | `test_delegatecallToOtherTarget_reverts`, `test_refundFields_revert`, `test_failedFinancialCall_revertsEverything` |
+| A defective guard can at worst make the Operator Safe unusable; Treasury admins revoke it and assign a new Operator Safe without moving assets | the guard sits on the Operator Safe only; the Treasury does not depend on it | `test_defectiveGuard_adminsRevokeAndReplaceOperatorSafe` |
 | Administrative calls and Treasury owner replacement in one batch are all-or-nothing; a failed swap reverts the administrative calls and consumes no nonce | MultiSendCallOnly + `safeTxGas = 0` | `AdminRotation.t.sol::test_failedRotationRevertsWholeBatch_thenSupersede` |
 | A replaced Treasury owner's signatures are worthless; a swap keeps the owner's position in the list, and the address, threshold, modules, Roles configuration and balances are untouched | Safe owner linked list | `AdminRotation.t.sol` (5 tests: bootstrap, thresholds 1-of-1…5-of-5 with head/tail/adjacent positions, consecutive operations, failure, existing Treasury) |
 
-Caveats of the consensus layer:
-- `shouldRevert = false` would let a failed financial call pass silently while the rotation succeeds (`test_shouldRevertFalse_failsSilently`). The SDK never builds that.
-- `safeTxGas ≠ 0` makes a failed inner call consume the nonce with a successful receipt (`test_safeTxGasNonZero_receiptSuccessButSafeFailure`). The SDK never builds that either.
-- A transaction built outside the SDK can use either setting.
+Caveats of the on-chain layer:
+- `shouldRevert = false` would let a failed financial call pass silently while the rotation succeeds (`test_shouldRevertFalse_failsSilently`). The SDK never builds that. The guard allows it, because the key is still rotated; this affects only the caller's view of the outcome.
+- `safeTxGas ≠ 0` makes a failed inner call consume the nonce with a successful receipt (`test_safeTxGasNonZero_receiptSuccessButSafeFailure`). The guard rejects it (P3); without the guard, a transaction built outside the SDK could use it.
+- A Safe v1.4.1 guard does not see module transactions (`test_moduleTransactions_areNotGuarded`). This is why the guard also forbids modules on the Operator Safe, and why it is not placed on the Treasury, whose Zodiac path is a module.
 
 ### 3.2 SDK-enforced (only for transactions the SDK builds)
 
 | Property | Where |
 |---|---|
-| Every operation rotates the owner; each key signs at most one executed transaction | `client.ts` `innerCalls` (`swapOwner` always appended) |
+| Every operation rotates the owner (with the guard, also enforced on chain, §3.1) | `client.ts` `innerCalls` (`swapOwner` always appended) |
+| The successor is not in the guard's used registry (otherwise the guard would reject the rotation after the signature is disclosed) | Gate 3b, 04 EC-52 |
 | The successor is fresh and persisted before anything is signed (unknown keyId/address, no code, nonce 0) | `newSuccessor`, 04 EC-3/4 |
 | Nothing is signed unless the Roles policy check and a whole-batch unsigned simulation pass, and the local EIP-712 hash equals `Safe.getTransactionHash` | gates 3–4, 04 EC-1/2/6 |
 | `shouldRevert = true`, `safeTxGas = 0`, `gasPrice = 0`, MultiSendCallOnly only | `encodeRolesCall`, `buildBatchTransaction` |
@@ -98,17 +112,20 @@ Caveats of the consensus layer:
 
 ### 3.3 Detected after the fact, not prevented
 
-The SDK cannot stop the holder of the active key from signing something else. It detects it at the next call, halts, and raises a critical alert with ready-to-sign Treasury revocation calls:
+The SDK cannot stop the holder of the active key from signing something else. With the guard, anything it signs either rotates the key away or reverts. What remains is detected at the next SDK call, which halts and raises a critical alert with ready-to-sign Treasury revocation calls:
 
-- Owner changed outside the SDK → EC-5.
-- Nonce advanced outside the SDK (for example, an operation without rotation, or a fallback handler installed) → EC-29.
+- Owner changed outside the SDK: the active key rotated to a key of its own choosing, which the guard accepts because the new key is unused → EC-5/21.
 - Roles/Treasury configuration events since the baseline → EC-8.
 - A relayer that mines a different transaction → EC-20.
 - Treasury owners signing an administrative transaction with other tooling (and so not replacing themselves) → configuration drift for the client (EC-8). The exposure report then lists them as `exposed_safe_signature` if they signed a direct `execTransaction`. The SDK cannot replace them on its own: only the owners can.
 
-- An application that signs its own raw transactions (`eth_sendRawTransaction`) through the provider: forwarded unchanged; not an SDK operation (04 EC-40).
+Not detected at all: a signature the active key gives outside the SDK for a transaction the guard rejects (EC-49). Nothing executes, but the key has disclosed its public key while still authorized. The SDK's next operation rotates it away.
 
-**The "one signature per key" invariant does not hold for arbitrary transactions submitted outside the SDK.** Neither does the administrative invariant: Treasury owner rotation is SDK-enforced, exactly like operator rotation.
+**Without the guard (V1)**, also:
+- nonce advanced outside the SDK, for example an operation without rotation or a fallback handler installed → EC-29;
+- the "one signature per key" invariant does not hold for transactions submitted outside the SDK.
+
+**With or without the guard, the administrative invariant is SDK-enforced:** Treasury owner rotation has no guard (§1, ARCHITECTURE §1).
 
 ## 4. Scenarios
 
@@ -116,6 +133,7 @@ The SDK cannot stop the holder of the active key from signing something else. It
 
 | Scenario | Why | Evidence |
 |---|---|---|
+| An active operator, a modified SDK or other tooling executing without rotating, rotating back to an old key, or attaching another authorization path (module, fallback handler, extra owner, other guard) | The guard reverts the transaction (on chain, whoever built it) | `RotationGuard.t.sol` (20 tests), `guard.test.ts` |
 | Long-exposure cryptanalytic attacks against previously used operational public keys | A key's public key is disclosed by the same transaction that removes its authority; a key recovered later controls nothing | `test_retiredSignerCannotExecute`, `test_previousSignatureCannotBeReplayed`, SDK replay checks |
 | Compromise of retired ephemeral signing keys | Retired keys are not owners; their material is destroyed at finality | `lifecycle.test.ts` "retired keys cannot sign", `test_retiredSignerCannotExecute` |
 | Accidental operational key reuse | Every operation requires a successor that is unknown to the registry, has no code and nonce 0; one key signs at most one executed operation | EC-4 tests in `failures.test.ts`, `test_consecutiveRotations` |
@@ -129,7 +147,10 @@ The SDK cannot stop the holder of the active key from signing something else. It
 | Risk | Notes and mitigations |
 |---|---|
 | Key recovery between signature disclosure and transaction finality | An adversary who can derive a private key within that window can build a competing transaction at the same nonce (for example `swapOwner` to itself plus in-policy calls). The policy bounds the damage, not rotation. Mitigations: private-orderflow relayer, narrow policies with allowances, simulation before signing. Reorgs extend the window to finality (EC-14) |
-| Direct execution that bypasses the SDK | The active key can execute within policy without rotating, or keep signing. Detected at the next SDK call (EC-5, EC-29) and revocable by admins, not prevented. V2 (guard) addresses this |
+| Guard correctness | The on-chain invariant is only as good as `KeyRotationGuard`. It is small, has no owner and no upgrade path, and is tested against the canonical bytecode, but it is **not audited**. A defect that rejects valid rotations makes the Operator Safe unusable (admins replace it, EC-51). A defect that accepts a bypass falls back to V1 behaviour (detected after the fact, EC-5/29). Either way the Treasury stays bounded by the Zodiac policy. Get an independent audit before production use; a formal specification (for example in Lean) is a natural next step |
+| The active key chooses its own successor | The guard enforces *rotation*, not *freshness*: the active key can sign `swapOwner(K_n → K_attacker)` with in-policy calls, and the guard accepts it if K_attacker never owned this Safe. Detected at the next SDK call (EC-5/21), halt, admins revoke |
+| Signatures for transactions the guard rejects | The active key can sign transactions that revert (EC-49): nothing executes, but its public key is disclosed while it is still authorized, until the next SDK operation rotates it |
+| Direct execution that bypasses the SDK (V1 deployments only) | Without the guard, the active key can execute within policy without rotating, or keep signing. Detected at the next SDK call (EC-5, EC-29) and revocable by admins, not prevented |
 | Compromised SDK or key manager | A compromised SDK can skip rotation or sign anything within policy. A compromised key manager can produce successors known to the attacker. Bounded by the policy only |
 | Malicious successor-key substitution by a compromised active signer | The active signer chooses `K_n+1` in the transaction it signs and can name its own key. The SDK detects that the owner is not the recorded successor (EC-21) and halts; it cannot prevent it |
 | Transaction failures leaving an exposed signer authorized | After a disclosed but unexecuted signature (relayer error, drop, revert, reorg) the key stays authorized until recovery is included. With a relayer, the SDK recovers immediately (re-broadcast, or rotation-only at the same nonce) and halts with a critical alert if it cannot (EC-11..14, EC-24). Without one, recovery depends on the customer calling `recover()` and submitting what it returns |
@@ -140,7 +161,7 @@ The SDK cannot stop the holder of the active key from signing something else. It
 | Unsafe or excessively broad Zodiac permissions | All bounds are only as tight as the policy. Pin beneficiaries to the avatar (`c.avatar`), cap amounts, never allow administrative targets (`planRole` refuses them) |
 | Persistent token approvals and other residual financial authorities | An approval granted by the Treasury (for example wstETH → Aave Pool) outlives the key that requested it. Rotation does not revoke allowances, Aave credit delegation, or other protocol-level authorities. Approve exact amounts, and include revocation in the policy and operations |
 | Cryptanalytic attacks against primitives other than elliptic-curve signatures | Keccak-256 (addresses, EIP-712), the KMS's own cryptography, TLS to the relayer and RPC: not addressed. An unexposed key is protected only because its address is a hash of the public key |
-| The Operator Safe's current owner can modify its own Safe configuration | It can add owners, change the threshold, add modules or a guard, install a fallback handler, or DELEGATECALL arbitrary code. None of this expands the Treasury's permissions beyond the Zodiac boundary: `test_activeOperatorCanReplaceItsOwnOwner_butNotExpandPermissions`, `test_arbitraryDelegatecallFromOperatorSafeIsStillBounded`, `OperatorSafeTakeover`. It does weaken rotation (for example the fallback-handler path in §5), so the SDK checks the configuration before each operation and treats an out-of-band change as compromise (EC-29) |
+| The Operator Safe's current owner can modify its own Safe configuration (V1 deployments only; with the guard every such change reverts, §3.1) | It can add owners, change the threshold, add modules or a guard, install a fallback handler, or DELEGATECALL arbitrary code. None of this expands the Treasury's permissions beyond the Zodiac boundary: `test_activeOperatorCanReplaceItsOwnOwner_butNotExpandPermissions`, `test_arbitraryDelegatecallFromOperatorSafeIsStillBounded`, `OperatorSafeTakeover`. It does weaken rotation (for example the fallback-handler path in §5), so the SDK checks the configuration before each operation and treats an out-of-band change as compromise (EC-29) |
 | Payloads held by the customer | Customer submission moves the exposure window partly outside the SDK: it lasts from the build until inclusion, and a payload the customer never submits stays executable by anyone who holds it until its nonce is consumed. The vault protects the SDK's copy only; copies in the customer's process, wallet, relayer, RPC provider or mempool are not covered, and no local expiry can invalidate any of them. The SDK sees the payload as pending, refuses further builds and escalates alerts with its age (EC-43); it cannot force submission. Invalidating it (`recover({ cancel: true })`, or a rotation-only admin cancel) needs a second submission, and is complete only once that executes. After `RECEIPT_TIMEOUT`, building the same calls again before `settle` or `recover()` decides can execute them twice once the original is included (04 EC-36, EC-42) |
 
 Also residual: relayer liveness (withholding or delay extends the window; bounded re-broadcasts, then `RECOVERY_FAILED`), classical vulnerabilities in Safe v1.4.1 and Roles V2.1, and the fact that an unexposed key is still an ECDSA key.
@@ -156,10 +177,13 @@ Test: `foundry/test/Adversarial.t.sol::test_fallbackHandlerOpensSignedModuleTxPa
 
 Consequences in this design:
 - The Operator Safe is deployed without a fallback handler.
+- With the guard, installing one reverts (Q7, `RotationGuard.t.sol::test_installFallbackHandler_reverts`): the path is closed on chain.
 - `verifyConfiguration()` checks `operator-no-fallback-handler` (and `operator-no-modules`, `operator-no-guard`) before every operation.
 - If the active key installs one outside the SDK, the SDK reports compromise (EC-29), not mere drift (`failures.test.ts`).
 
 ## 6. Recommendations for production use
+
+- Deploy with the rotation guard (the default). Have `KeyRotationGuard` independently audited first. Check that `verifyConfiguration()` reports `operator-rotation-guard` and `operator-guard-code`, the runtime code hash of the audited build.
 
 - Use a relayer with private order flow. The relayer sees the signature, so it is trusted for confidentiality during the window, not for integrity.
 - Use a real KMS/HSM `KeyManager` with non-exportable keys and an audit log; `retireKey` should destroy the key version.

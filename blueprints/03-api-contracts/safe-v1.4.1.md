@@ -4,6 +4,7 @@
 - 2026-12-05: Initial version; behaviour verified by `foundry/test/*`.
 - 2026-12-06: `execTransaction` caller: any account (the payload the builder API returns is submitted by the customer's own signer or relayer). It is `payable`.
 - 2026-12-06: Treasury owner rotation: `swapOwner` with a computed `prevOwner`; owner-management selectors refused in admin calls (04 EC-30).
+- 2026-12-07: Guard hooks (`setGuard`, `checkTransaction`, `checkAfterExecution`) used on the Operator Safe for the rotation guard (03 `key-rotation-guard.md`).
 
 ## Deployments (Ethereum mainnet, canonical; code hashes from `@safe-global/safe-deployments@1.37.68`)
 
@@ -26,7 +27,9 @@
 | `addOwnerWithThreshold` `0x0d582f13`, `removeOwner` `0xf8dc5dd9`, `swapOwner` `0xe318b52b`, `changeThreshold` `0x694e80c3` | `authorized` | Refused inside admin `calls` (04 EC-30) |
 | `getOwners()`, `getThreshold()`, `nonce()`, `getModulesPaginated(0x…01, n)`, `isOwner(a)` | view | State checks |
 | `getStorageAt(slot, 1)` / `eth_getStorageAt` | singleton slot 0; guard `keccak256("guard_manager.guard.address")`; handler `keccak256("fallback_manager.handler.address")` | Configuration checks |
-| `simulateAndRevert(accessor, simulate(to, value, data, operation))` | always reverts | Pre-signing simulation |
+| `simulateAndRevert(accessor, simulate(to, value, data, operation))` | always reverts | Pre-signing simulation. It does **not** run the guard (no `execTransaction`): the SDK checks the guard's preconditions itself (01 rules 4/6, Gate 3b) |
+| `setGuard(guard)` | `authorized`; requires `guard.supportsInterface(0xe6d7a83a)` (GS300) | Operator Safe only, once, at installation (its own transaction, before the bootstrap rotation) |
+| guard hooks | `execTransaction` reads the guard once after the signature check and nonce increment; calls `checkTransaction(…, msg.sender)` before and `checkAfterExecution(txHash, success)` after execution on that same address; a revert in either reverts everything. Module transactions are not guarded | Rotation guard (03 `key-rotation-guard.md`) |
 
 ## EIP-712
 

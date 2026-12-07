@@ -443,6 +443,11 @@ export interface ContingencyClientConfig {
   finality?: { confirmations: number };
   receiptTimeoutMs?: number;
   strictConfiguration?: boolean;
+  /**
+   * KeyRotationGuard installed on the Operator Safe (blueprints/03 key-rotation-guard.md): `deployArchitecture` returns
+   * it. Unset only for a V1 Operator Safe without a guard (rotation enforced by the SDK only).
+   */
+  rotationGuard?: Address;
   onAlert?: (alert: Alert) => void;
   logger?: Logger;
 }

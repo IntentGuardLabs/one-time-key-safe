@@ -48,6 +48,7 @@ function client(): ContingencyClient {
     treasurySafe: Address;
     zodiacRoles: Address;
     operatorSafe: Address;
+    rotationGuard?: Address | null;
     roleKey: Hex;
     keyStoreDir: string;
     stateDir: string;
@@ -64,6 +65,7 @@ function client(): ContingencyClient {
     operatorSafe: d.operatorSafe,
     zodiacRoles: d.zodiacRoles,
     roleKey: d.roleKey,
+    ...(d.rotationGuard ? { rotationGuard: d.rotationGuard } : {}),
     keyManager: new LocalDevKeyManager({ dir: d.keyStoreDir, passphrase: process.env.KEYSTORE_PASSPHRASE ?? "dev-passphrase" }),
     relayer: new LocalRelayer(createWalletClient({ account: privateKeyToAccount(relayerKey), chain, transport }), pc),
     store: new FileStateStore(d.stateDir, { chainId: d.chainId, operatorSafe: d.operatorSafe }),

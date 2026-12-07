@@ -14,6 +14,7 @@ export const safeAbi = parseAbi([
   "function VERSION() view returns (string)",
   "function swapOwner(address prevOwner, address oldOwner, address newOwner)",
   "function enableModule(address module)",
+  "function setGuard(address guard)",
   "function simulateAndRevert(address targetContract, bytes calldataPayload)",
   "event ExecutionSuccess(bytes32 indexed txHash, uint256 payment)",
   "event ExecutionFailure(bytes32 indexed txHash, uint256 payment)",

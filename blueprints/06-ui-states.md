@@ -6,6 +6,7 @@
 - 2026-12-06: Builder API: `BuiltOperation` (the payload the customer submits and what it does), `settle` result, `RecoveryResult`.
 - 2026-12-06: Treasury administrative operations: `PreparedAdminOperation` (what admins review and sign) and `AdminExecutionResult`.
 - 2026-12-06: Admin builder surfaces; exposure duration in `getStatus()` / `getExposureReport()`; `EXPOSURE_DURATION` alerts; signed payloads never shown except as the return value of a build / finalize / recover.
+- 2026-12-07: Rotation guard: `verifyConfiguration()` shows `operator-rotation-guard` and `operator-guard-code` (or `operator-no-guard` for V1 deployments); a transaction rejected by the guard shows the guard's custom error (03 `key-rotation-guard.md`) to whoever submitted it; demos print the guard address and its rejections.
 
 ## Surfaces
 

@@ -9,6 +9,7 @@
 - 2026-12-06: Builder API (01 "build → submit → settle", 04 EC-36…EC-42). Replaces the EIP-1193 provider and the Safe / Zodiac adapters of the previous entry, which are removed with error code `UNSUPPORTED_TRANSACTION`. New: `TransactionPayload`, `BuiltOperation`, `RecoverOptions`, `RecoveryResult`; client methods `buildTransaction`, `buildBatch`, `buildRotation`, `settle`, `recover`; error codes `OPERATION_PENDING`, `RECOVERY_REQUIRED`, `UNKNOWN_TRANSACTION`. `ContingencyClientConfig.relayer` is optional (required by `execute*` and `executeAdminOperation`); `stateStore` is accepted as the name of `store`. `ContingencySDK` is exported as an alias of `ContingencyClient`.
 - 2026-12-06: Review of the builder API (01 rule 9, "Exposure monitoring", admin builder; 04 EC-43…EC-48). `ContingencyClientConfig.payloadVault` (**required**) and `exposureAlerts`; `PayloadVault`, `SealedPayload`, `AesGcmPayloadVault`. `OperationRecord.signature` and `execCalldata` are replaced by `sealedPayload`; `OperationRecord.recoveryAttempts`; `submitAttempts` is never reset. `KeyRecord.exposureAlert`. `StoreState.adminOperations: AdminOperationRecord[]`. `StatusReport`: per pending operation `signedAt` / `submitAttempts` / `recoveryAttempts`, `exposure`, `pendingAdminOperations`. `ExposureReport.pendingPayloads`. Alert code `EXPOSURE_DURATION`. Client methods `buildAdminTransaction`, `finalizeAdminTransaction`, `settleAdminTransaction`; `AdminTransactionRequest`. Redaction of payload-sized hex in log lines, alerts and `ContingencyError` messages and details. The `verifyConfiguration` function takes `atBlock` (state reads and the Roles log range end there), used to decide the baseline after a settled admin operation.
 - 2026-12-06: Treasury administrative operations (01, 04 EC-30…EC-35): `AdminCall`, `OwnerReplacement`, `AdminOperationRequest`, `PreparedAdminOperation`, `AdminExecutionResult`, `prepareTreasuryConfiguration`, `ContingencyClient.executeAdminOperation`; error codes `ADMIN_ROTATION_INVALID`, `ADMIN_STATE_CHANGED`. `deployArchitecture` requires `adminReplacements` and returns `treasuryOwners` + `adminRotation`. `captureBaseline` takes an optional block. `treasuryOwnerExposure` factored out of the exposure report; it scans `eth_getLogs` in 5,000-block chunks (provider range limits).
+- 2026-12-07: Rotation guard (01, 03 `key-rotation-guard.md`, 04 EC-49…EC-53). `ContingencyClientConfig.rotationGuard?: Address` and `Deployment.rotationGuard?: Address`: when set, the configuration checks `operator-rotation-guard` (guard slot equals it) and `operator-guard-code` (its runtime code hash equals the SDK's artifact) replace `operator-no-guard`, and post-execution `operator-still-bare` expects that guard. When unset, the deployment is V1 (SDK-enforced rotation) and `operator-no-guard` applies. New exports: `ROTATION_GUARD` (creation code, runtime code hash, deterministic address), `rotationGuardAbi`, `deployRotationGuard(deployer)`, `isUsedByGuard(client, guard, safe, owner)`. `deployArchitecture` takes `rotationGuard?: boolean` (default `true`) and returns `rotationGuard: Address | undefined` plus gas `rotationGuard` (deployment, 0 if it already existed) and `installGuard`. Gate 3b: successor in the guard's used registry → `KEY_REUSE` before signing (EC-52).
 
 ## What This File Covers
 The exact TypeScript types at every module boundary of `sdk/src`. `bigint` for on-chain integers, `` `0x${string}` `` (`Address`, `Hex`) for addresses/bytes. Persisted forms are in `05-database-schema.md`.
@@ -53,6 +54,8 @@ interface ContingencyClientConfig {
   finality?: { confirmations: number };   // default { confirmations: 2 }
   receiptTimeoutMs?: number;               // default 180_000
   strictConfiguration?: boolean;           // default true: refuse to sign on any failed configuration check
+  rotationGuard?: Address;                 // KeyRotationGuard installed on the Operator Safe (03 key-rotation-guard.md). Set for every
+                                           // deployment made by deployArchitecture (default); unset only for V1 Operator Safes without a guard
   onAlert?: (alert: Alert) => void;
   logger?: Logger;                          // receives no key material and no signed payload, ever (01 rule 9)
 }
@@ -447,4 +450,21 @@ function treasuryOwnerExposure(client: PublicClient, treasury: Address, owners: 
   Promise<{ address: Address; exposure: OwnerExposure }[]>;
 ```
 
-`deployArchitecture({ …, admins, threshold, adminReplacements: Address[] })`: `adminReplacements[i]` replaces `admins[i]`; length ≥ `threshold` (the signers are `admins.slice(0, threshold)`); extra entries rotate non-signing admins too. `ArchitectureDeployment` adds `treasuryOwners: Address[]` (after rotation) and `adminRotation: OwnerReplacement[]`.
+`deployArchitecture({ …, admins, threshold, adminReplacements: Address[], rotationGuard?: boolean })`: `adminReplacements[i]` replaces `admins[i]`; length ≥ `threshold` (the signers are `admins.slice(0, threshold)`); extra entries rotate non-signing admins too. `ArchitectureDeployment` adds `treasuryOwners: Address[]` (after rotation) and `adminRotation: OwnerReplacement[]`.
+
+Rotation guard (`rotationGuard` default `true`; 03 `key-rotation-guard.md` "Installation"): deploys `KeyRotationGuard` through the ERC-2470 factory unless code is already at `ROTATION_GUARD.address`, installs it on the Operator Safe with a deployer-signed `setGuard` transaction, then runs the bootstrap rotation deployer → K0 under the guard. `ArchitectureDeployment` adds `rotationGuard: Address | undefined` and gas `rotationGuard` / `installGuard` (0n when not applicable).
+
+```typescript
+const ROTATION_GUARD: { address: Address; creationCode: Hex; runtimeCodeHash: Hex; salt: Hex; factory: Address };
+function deployRotationGuard(d: Deployer): Promise<{ address: Address; gasUsed: bigint }>;   // idempotent
+function isUsedByGuard(client: PublicClient, guard: Address, safe: Address, owner: Address): Promise<boolean>;
+```
+
+Configuration checks on the Operator Safe guard (`verifyConfiguration`, `Deployment.rotationGuard`):
+
+| Check id | Deployment with `rotationGuard` | Without (V1) |
+|---|---|---|
+| `operator-rotation-guard` | guard slot == `rotationGuard` | — |
+| `operator-guard-code` | `extcodehash(rotationGuard) == ROTATION_GUARD.runtimeCodeHash` | — |
+| `operator-no-guard` | — | guard slot == 0 |
+| `operator-still-bare` (post-execution) | no modules, no fallback handler, guard == `rotationGuard` | no modules, no fallback handler, no guard |

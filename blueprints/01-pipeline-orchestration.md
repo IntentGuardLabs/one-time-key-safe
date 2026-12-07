@@ -8,6 +8,7 @@
 - 2026-12-06: The SDK is a transaction builder and key lifecycle manager, not a provider. Lifecycle split into **build** (`buildTransaction` / `buildBatch` / `buildRotation`: gates, successor, simulation, signature; returns the payload) → **submission by the customer** with any signer, wallet or relayer → **settle** (`settle(txHash)`: attribution, verification, key state). `recover()` hands back a payload when no relayer is configured. `execute` / `executeBatch` / `rotateKey` are convenience wrappers (build + relayer + settle) and need a relayer. The EIP-1193 provider and the Safe / Zodiac adapters are removed.
 - 2026-12-06: Treasury administrative operations: every owner who signs is replaced by a fresh address in the same batch (bootstrap and every later admin operation). Option B of the review; no factory, no new contracts.
 - 2026-12-06: Review of the builder API. (1) One pending operation and `recover({ cancel: true })` kept. (2) Recovery is never refused because of attempt counts: counters are persisted and never reset, and exposure *duration* raises escalating alerts (warning, then critical) instead (section "Exposure monitoring"). A recovery rotation is re-offered with identical bytes even after a mined revert (04 EC-44). (3) Administrative operations follow the same build → submit → settle split: `buildAdminTransaction` → owners sign → `finalizeAdminTransaction` → customer submits → `settleAdminTransaction`; these are persisted. (4) A signed payload is a bearer authorization: it is sealed at rest by a `PayloadVault` and redacted from logs, alerts and errors (rule 9).
+- 2026-12-07: **Mandatory rotation is enforced on chain** by `KeyRotationGuard`, a Safe v1.4.1 transaction guard on the Operator Safe only (03 `key-rotation-guard.md`). It replaces "SDK-enforced rotation (V1)": an Operator Safe transaction that does not replace its signing owner with a never-used owner, or that attaches a module, fallback handler or other guard, reverts whoever built it. Bootstrap gains one transaction (`setGuard`), so the deployer's own rotation to K0 is already guarded. Gate 3b: the successor must not be in the guard's used registry (04 EC-52). Deployments without the guard (`rotationGuard: false`) remain supported for existing V1 Operator Safes and are reported as SDK-enforced only.
 
 ## What This File Covers
 - The lifecycle of one SDK-managed operation (financial call(s) + Operator Safe owner rotation)
@@ -22,7 +23,8 @@
 ```
 Treasury Safe (M-of-N cold admins; holds assets & positions)
   └─ enables module ─ Zodiac Roles V2.1 (owner = avatar = target = Treasury)
-                          └─ role member ─ Operator Safe (Safe v1.4.1, 1-of-1, no modules/guard/fallback handler)
+                          └─ role member ─ Operator Safe (Safe v1.4.1, 1-of-1, no modules or fallback handler)
+                                              ├─ guard ─ KeyRotationGuard (rejects any transaction that does not rotate; 03 key-rotation-guard.md)
                                               └─ sole owner ─ ephemeral EOA K_n (one successful operation, then replaced)
 ```
 
@@ -47,6 +49,7 @@ sequenceDiagram
     SDK->>SDK: Gate 2: configuration checks (verifyConfiguration)
     SDK->>Chain: Gate 3: policy pre-check, eth_call Roles.execTransactionWithRole as the Operator Safe, per call
     SDK->>KM: generateKey(scope)  (durably persisted before returning)
+    SDK->>Chain: Gate 3b (guarded deployments): KeyRotationGuard.isUsed(Operator Safe, K_n+1) == false (EC-52)
     SDK->>Store: successor GENERATED; operation PREPARED
     SDK->>SDK: build MultiSendCallOnly batch [Roles calls…, swapOwner(K_n→K_n+1)]
     SDK->>Chain: Gate 4: simulateAndRevert(SimulateTxAccessor), whole batch, no signature; getTransactionHash(...) == local EIP-712 hash
@@ -75,9 +78,9 @@ Rules:
 3. **The signed calldata is persisted before it is returned or broadcast**, so recovery can hand back or re-broadcast identical bytes (no new signature).
 4. **safeTxGas = baseGas = gasPrice = 0, gasToken = refundReceiver = 0** always: any inner failure reverts the whole Safe transaction (GS013) and does not consume the nonce.
 5. **shouldRevert = true** on every Roles call: a failed financial call reverts the batch, hence the rotation.
-6. **Every Roles call uses operation CALL**; the outer Safe operation is DELEGATECALL to canonical MultiSendCallOnly only.
+6. **Every Roles call uses operation CALL**; the outer Safe operation is DELEGATECALL to canonical MultiSendCallOnly only. Rules 4 and 6 are also what the rotation guard requires (P2, P3), so an SDK operation can never be rejected by it for its shape.
 7. **The payload has exactly three fields, `to`, `value` (0n) and `data`.** No `from`, `nonce`, gas or fee fields: those belong to the submitter's own account and its tooling fills them. Safe `execTransaction` is permissionless, so the submitter needs no role; it pays gas and cannot change what was signed.
-8. **From the moment a build returns, the signed payload is outside the SDK's control** (the customer's process, wallet, RPC, mempool). The SDK learns about its fate only through `settle(txHash)` or `recover()`. Rotation with every signature holds only for operations the SDK builds; a transaction the active key signs outside the SDK is detected afterwards (EC-29), not prevented.
+8. **From the moment a build returns, the signed payload is outside the SDK's control** (the customer's process, wallet, RPC, mempool). The SDK learns about its fate only through `settle(txHash)` or `recover()`. With the rotation guard installed, any transaction the active key signs, inside or outside the SDK, either rotates to a never-used owner or reverts (03 `key-rotation-guard.md`). The SDK still cannot prevent the holder of the active key from rotating to a key of its own choosing; it detects that at its next call (EC-5/21). Without the guard (V1 deployments), rotation holds only for operations the SDK builds, and a transaction the active key signs outside the SDK is detected afterwards (EC-29), not prevented.
 9. **A signed payload is a bearer authorization.** Anyone holding it can submit it while its nonce is unconsumed; nothing local (an expiry timestamp, deleting a record) can invalidate it. Hence:
    - the SDK persists it only sealed by the configured `PayloadVault` (AES-256-GCM or a KMS), bound to its operation (AAD), and opens it only to return, re-broadcast or attribute it;
    - it never appears in log lines, alerts, error messages or error details: any hex run of signature length (65 bytes) or more is redacted there (04 EC-45). `Alert.adminActions` (unsigned calls for administrators) are exempt;
@@ -152,6 +155,13 @@ The SDK is a library, not a daemon: monitoring runs whenever it is called, and i
 ## Treasury administrative operations
 
 The same principle as for the operator, applied to the Treasury owners: **an owner key that signs is replaced in the transaction that discloses its signature.** It applies to the bootstrap configuration (enable Roles, assign the role, scope permissions) and to every later administrative transaction (policy changes, revocations). Treasury owner keys are held by the administrators (hardware wallets, custody), never by the SDK: the SDK builds and checks, the administrators sign with their own multisig tooling, and the customer submits.
+
+Treasury owner rotation stays **SDK-enforced**. No guard is installed on the Treasury, for three reasons:
+- a defect there could lock the assets;
+- existing Treasuries would have to change their configuration;
+- a Safe v1.4.1 guard does not intercept the Zodiac module path anyway.
+
+The rotation guard is on the Operator Safe only (03 `key-rotation-guard.md`).
 
 Two entry points share the gates and the batch below:
 

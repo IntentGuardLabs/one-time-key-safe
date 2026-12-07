@@ -10,6 +10,7 @@
  *   REPLACEMENT_ADMIN_ADDRESSES  comma-separated fresh addresses; entry i replaces admin i in the configuration
  *                          transaction (at least THRESHOLD entries: every signing admin is replaced). Default on 31337:
  *                          fresh random keys, printed once
+ *   NO_ROTATION_GUARD=1    deploy without KeyRotationGuard (V1: rotation enforced by the SDK only; not recommended)
  *   ALLOW_EXPOSED_REMAINING_OWNERS=1  existing Treasury only: accept non-replaced owners that show exposure (04 EC-31)
  *   KEYSTORE_DIR, KEYSTORE_PASSPHRASE  LocalDevKeyManager location/passphrase (defaults: ./.contingency/keys, "dev-passphrase")
  *   STATE_DIR              FileStateStore location (default ./.contingency/state)
@@ -129,6 +130,7 @@ async function main() {
     threshold,
     adminReplacements,
     ...(process.env.ALLOW_EXPOSED_REMAINING_OWNERS === "1" ? { allowExposedRemainingOwners: true } : {}),
+    rotationGuard: process.env.NO_ROTATION_GUARD !== "1",
     keyManager,
     roleKey,
     permissions: (treasury) => policy.permissions({ treasury, chainId, ...(token ? { token } : {}) }),
@@ -154,6 +156,7 @@ async function main() {
     operatorSafe: arch.operatorSafe,
     zodiacRoles: arch.zodiacRoles,
     roleKey,
+    ...(arch.rotationGuard ? { rotationGuard: arch.rotationGuard } : {}),
     keyManager,
     relayer: noRelayer,
     store: new FileStateStore(stateDir, { chainId, operatorSafe: arch.operatorSafe }),
@@ -167,6 +170,7 @@ async function main() {
     treasurySafe: arch.treasurySafe,
     zodiacRoles: arch.zodiacRoles,
     operatorSafe: arch.operatorSafe,
+    rotationGuard: arch.rotationGuard ?? null,
     roleKey,
     initialKey: arch.initialKey,
     treasuryOwners: arch.treasuryOwners,

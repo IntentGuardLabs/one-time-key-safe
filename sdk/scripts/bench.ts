@@ -6,10 +6,11 @@
  *
  * Compared paths for the same financial call:
  *   A. direct EOA role member     EOA → Roles.execTransactionWithRole → Treasury → target        (no Operator Safe, no rotation)
- *   B. Operator Safe, no rotation relayer → OperatorSafe.execTransaction(CALL Roles) → …            (nested path only)
+ *   B. Operator Safe, no rotation relayer → OperatorSafe.execTransaction(CALL Roles) → …            (nested path only; possible only without the guard)
  *   C. SDK operation              relayer → OperatorSafe.execTransaction(DELEGATECALL MultiSendCallOnly[Roles call, swapOwner])
  *   D. SDK rotation only          relayer → OperatorSafe.execTransaction(DELEGATECALL MultiSendCallOnly[swapOwner])
- * B and A are run after C/D: they bypass the SDK (B advances the nonce outside it; A adds a role member).
+ * A, B, C, D run on a V1 deployment (no guard); C and D are repeated on a deployment with KeyRotationGuard (the default),
+ * so the guard's own cost is C(guard) − C. B and A are run after C/D: they bypass the SDK.
  */
 import { execSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -198,8 +199,23 @@ async function adminPaths(f: Awaited<ReturnType<typeof localFixture>>) {
   return { plain: stats(plain), rotated: stats(rotated), rotationOnly2: stats(only2), rotationOnly3: stats(only3) };
 }
 
+/** C and D on the default deployment (KeyRotationGuard installed). */
+async function guardedLocal() {
+  const g = await localFixture({ confirmations: 1 });
+  const rpc = countingClient(g.anvil);
+  const client = g.newClient({ publicClient: rpc.client });
+  const call = g.transfer(g.counterparty, 1n);
+  await client.execute(call); // warm, as in local()
+  const C = await sdkLoop(client, rpc, () => client.execute(call), N);
+  const C2 = await sdkLoop(client, rpc, () => client.executeBatch([g.approve(g.vault, 1n), call]), N);
+  const D = await sdkLoop(client, rpc, () => client.rotateKey(), N);
+  const deployGas = Object.fromEntries(Object.entries(g.arch.gas).map(([k, v]) => [k, Number(v)]));
+  await g.stop();
+  return { C, C2, D, deployGas };
+}
+
 async function local() {
-  const f = await localFixture({ confirmations: 1 });
+  const f = await localFixture({ confirmations: 1, rotationGuard: false }); // path B needs an Operator Safe without the guard
   const pc = f.anvil.publicClient;
   const rpc = countingClient(f.anvil);
   const client = f.newClient({ publicClient: rpc.client });
@@ -223,16 +239,16 @@ async function local() {
   ]);
   const A = await eoaMember(pc, eoa, f.arch.zodiacRoles, f.config.roleKey, call, N);
   const admin = await adminPaths(f);
-  const deployGas = Object.fromEntries(Object.entries(f.arch.gas).map(([k, v]) => [k, Number(v)]));
   const simulateMs = stats(sim);
   await f.stop();
-  return { A, B, C, C2, D, admin, deployGas, simulateMs };
+  const guarded = await guardedLocal();
+  return { A, B, C, C2, D, admin, deployGas: guarded.deployGas, simulateMs, guarded };
 }
 
 async function fork() {
   const { setupForkAave } = await import("../examples/lib/fork.js");
   const { aave } = await import("../examples/lib/aave.js");
-  const env = await setupForkAave();
+  const env = await setupForkAave({ rotationGuard: false }); // path B needs an Operator Safe without the guard
   const pc = env.anvil.publicClient;
   const t = env.arch.treasurySafe;
   const rpc = countingClient(env.anvil);
@@ -252,7 +268,16 @@ async function fork() {
   ]);
   const A = await eoaMember(pc, eoa, env.arch.zodiacRoles, env.config.roleKey, call, n);
   await env.anvil.stop();
-  return { A, B, C };
+
+  // C again on the default deployment (KeyRotationGuard installed)
+  const genv = await setupForkAave();
+  const grpc = countingClient(genv.anvil);
+  const gclient = new ContingencyClient({ ...genv.config, publicClient: grpc.client });
+  const gt = genv.arch.treasurySafe;
+  await gclient.executeBatch([aave.approve(parseUnits("60", 18)), aave.supply(parseUnits("60", 18), gt)]);
+  const CG = await sdkLoop(gclient, grpc, () => gclient.execute(aave.withdraw(parseUnits("0.1", 18), gt)), n);
+  await genv.anvil.stop();
+  return { A, B, C, CG };
 }
 
 const g = (s: Stats) => (s.min === s.max ? `${s.median}` : `${s.median} (${s.min}–${s.max})`);
@@ -285,17 +310,23 @@ async function main() {
   p("| C. SDK operation | relayer → `OperatorSafe.execTransaction(DELEGATECALL MultiSendCallOnly[Roles call, swapOwner])` | atomic |");
   p("| D. SDK rotation only | relayer → `OperatorSafe.execTransaction(DELEGATECALL MultiSendCallOnly[swapOwner])` | atomic |");
   p();
+  p("Each of C and D is measured twice: on a V1 Operator Safe (no guard, rotation enforced by the SDK only) and on the default deployment with `KeyRotationGuard` (rotation enforced on chain; blueprints/03-api-contracts/key-rotation-guard.md). B can only be measured without the guard, which rejects it.");
+  p();
   p("## Local chain — ERC-20 transfer (MockERC20, warm balances)");
   p();
   p("| Path | Gas | vs A | SDK wall time ms (local Anvil) | JSON-RPC requests by the SDK |");
   p("|---|---|---|---|---|");
   p(`| A. Direct EOA role member | ${g(loc.A.gas)} | — | — | — |`);
   p(`| B. Operator Safe, no rotation | ${g(loc.B.gas)} | ${delta(loc.B.gas, loc.A.gas)} | — | — |`);
-  p(`| C. SDK operation (1 call) | ${g(loc.C.gas)} | ${delta(loc.C.gas, loc.A.gas)} | ${ms(loc.C.wallMs!)} | ${g(loc.C.rpcCalls!)} |`);
-  p(`| C. SDK operation (2-call batch: approve + transfer) | ${g(loc.C2.gas)} | — | ${ms(loc.C2.wallMs!)} | ${g(loc.C2.rpcCalls!)} |`);
-  p(`| D. SDK rotation only | ${g(loc.D.gas)} | — | ${ms(loc.D.wallMs!)} | ${g(loc.D.rpcCalls!)} |`);
+  const G = loc.guarded;
+  p(`| C. SDK operation (1 call), no guard | ${g(loc.C.gas)} | ${delta(loc.C.gas, loc.A.gas)} | ${ms(loc.C.wallMs!)} | ${g(loc.C.rpcCalls!)} |`);
+  p(`| **C. SDK operation (1 call), rotation guard** | **${g(G.C.gas)}** | ${delta(G.C.gas, loc.A.gas)} | ${ms(G.C.wallMs!)} | ${g(G.C.rpcCalls!)} |`);
+  p(`| C. SDK operation (2-call batch: approve + transfer), no guard | ${g(loc.C2.gas)} | — | ${ms(loc.C2.wallMs!)} | ${g(loc.C2.rpcCalls!)} |`);
+  p(`| C. SDK operation (2-call batch), rotation guard | ${g(G.C2.gas)} | — | ${ms(G.C2.wallMs!)} | ${g(G.C2.rpcCalls!)} |`);
+  p(`| D. SDK rotation only, no guard | ${g(loc.D.gas)} | — | ${ms(loc.D.wallMs!)} | ${g(loc.D.rpcCalls!)} |`);
+  p(`| D. SDK rotation only, rotation guard | ${g(G.D.gas)} | — | ${ms(G.D.wallMs!)} | ${g(G.D.rpcCalls!)} |`);
   p();
-  p(`Cost of rotation inside an operation (C − B): **${loc.C.gas.median - loc.B.gas.median} gas**. Cost of the nested Operator Safe (B − A): **${loc.B.gas.median - loc.A.gas.median} gas**. Unsigned \`simulate()\`: ${ms(loc.simulateMs)} ms.`);
+  p(`Cost of rotation inside an operation (C − B): **${loc.C.gas.median - loc.B.gas.median} gas**. Cost of the nested Operator Safe (B − A): **${loc.B.gas.median - loc.A.gas.median} gas**. Cost of the rotation guard (C with guard − C without): **${G.C.gas.median - loc.C.gas.median} gas** per operation (rotation only: ${G.D.gas.median - loc.D.gas.median}). Unsigned \`simulate()\`: ${ms(loc.simulateMs)} ms.`);
   p();
   p("SDK wall time uses the test fixture's LocalDevKeyManager (scrypt N=2^10); with the default N=2^15 add the generateKey + signDigest latencies from the key management table below. It is measured on a local Anvil with automine: it is the SDK's own overhead (pre-flight reads, policy check, simulation, signing, persistence, post-execution verification) plus instant inclusion. On a public network, add block inclusion (~12 s on Ethereum mainnet, plus `finality.confirmations`) and RPC round-trips: the request count above times the RPC latency (e.g. 60 requests × 50 ms ≈ 3 s).");
   p();
@@ -306,7 +337,8 @@ async function main() {
     p("|---|---|---|---|---|");
     p(`| A. Direct EOA role member | ${g(fk.A.gas)} | — | — | — |`);
     p(`| B. Operator Safe, no rotation | ${g(fk.B.gas)} | ${delta(fk.B.gas, fk.A.gas)} | — | — |`);
-    p(`| C. SDK operation | ${g(fk.C.gas)} | ${delta(fk.C.gas, fk.A.gas)} | ${ms(fk.C.wallMs!)} | ${g(fk.C.rpcCalls!)} |`);
+    p(`| C. SDK operation, no guard | ${g(fk.C.gas)} | ${delta(fk.C.gas, fk.A.gas)} | ${ms(fk.C.wallMs!)} | ${g(fk.C.rpcCalls!)} |`);
+    p(`| **C. SDK operation, rotation guard** | **${g(fk.CG.gas)}** | ${delta(fk.CG.gas, fk.A.gas)} | ${ms(fk.CG.wallMs!)} | ${g(fk.CG.rpcCalls!)} |`);
     p();
     p("Wall time on a fork includes the fork's lazy state fetches from the upstream RPC on first access.");
     p();
@@ -314,11 +346,13 @@ async function main() {
     p("_Mainnet-fork section not generated in this run (set `BENCH_FORK=1` with a mainnet RPC)._");
     p();
   }
-  p("## One-time setup gas (local)");
+  p("## One-time setup gas (local, default deployment with the rotation guard)");
   p();
   p("| Step | Gas |");
   p("|---|---|");
   for (const [k, v] of Object.entries(loc.deployGas)) p(`| ${k} | ${v} |`);
+  p();
+  p("`rotationGuard` deploys `KeyRotationGuard` once per chain through the ERC-2470 factory (0 when it already exists); `installGuard` is the Operator Safe's `setGuard` transaction.");
   p();
   p("`zodiacConfiguration` is the Treasury admins' single MultiSendCallOnly transaction: enable Roles as a module, assign the role to the Operator Safe, scope two functions (ERC-20 `transfer` and `approve` with parameter conditions), and replace the two signing admins with fresh addresses (`swapOwner` ×2). It grows with the size of the policy.");
   p();
@@ -345,6 +379,7 @@ async function main() {
   p();
   p("- A is cheaper because it has no Safe signature check and no rotation, but its key is permanent: after its first transaction the public key is on chain for as long as it holds the role. C pays for one fresh key per operation.");
   p("- The rotation cost is dominated by `swapOwner` storage writes (new owner slot zero→non-zero, old slot cleared) and the MultiSendCallOnly DELEGATECALL frame.");
+  p("- The guard's cost is dominated by one zero→non-zero SSTORE per operation (the signer's entry in the used-owner registry, which makes rotating back to an old key impossible) plus its view calls into the Safe (owners, threshold, modules, guard and fallback-handler slots).");
   p("- Gas is paid by the relayer account, never by the ephemeral keys (they hold no ETH and never send transactions).");
   writeFileSync(resolve(DOCS, "GAS_REPORT.md"), lines.join("\n") + "\n");
   console.log(lines.join("\n"));
