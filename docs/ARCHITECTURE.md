@@ -9,13 +9,13 @@ Design rationale and security properties: [THREAT_MODEL.md](THREAT_MODEL.md). Ve
 | Treasury Safe | Safe v1.4.1 proxy | M-of-N administrators, each replaced by a fresh address in the transaction where it signs; `CompatibilityFallbackHandler`; Roles enabled as a module |
 | Zodiac Roles | Roles V2.1.0 proxy (ModuleProxyFactory) | `owner = avatar = target = Treasury`; one role, scoped by the admins |
 | Operator Safe | Safe v1.4.1 proxy | threshold 1, one owner; **guard = `KeyRotationGuard`; no modules, no fallback handler**; sole member of the role |
-| KeyRotationGuard | new (`foundry/src/KeyRotationGuard.sol`), one instance per chain (ERC-2470 CREATE2) | Safe v1.4.1 transaction guard on the **Operator Safe only**: rejects any transaction that does not replace the signing owner with an owner the Safe never had, or that adds an owner, module, fallback handler or another guard ([spec](../blueprints/03-api-contracts/key-rotation-guard.md)) |
+| KeyRotationGuard | new (`foundry/src/KeyRotationGuard.sol`), one instance per chain (ERC-2470 CREATE2) | Safe v1.4.1 transaction guard on the **Operator Safe only**: rejects any transaction that is not signed (ECDSA) by the sole owner, that changes the Safe's configuration in any way other than one `swapOwner` of the signer (even temporarily), or that does not end with a never-used, code-less owner, this guard, no module and no fallback handler ([spec](../blueprints/03-api-contracts/key-rotation-guard.md)) |
 | Ephemeral key K_n | secp256k1 key in a `KeyManager` | sole Operator Safe owner; holds no ETH; never sends a transaction |
 | Submitter | any account or service: the customer's signer, wallet, custodian or relayer | submits the built payload (`OperatorSafe.execTransaction`) and pays gas; holds no role |
 
 The canonical contracts used are Safe singleton, proxy factory, MultiSendCallOnly, CompatibilityFallbackHandler, SimulateTxAccessor, the Roles mastercopy with its Integrity and Packer libraries, ModuleProxyFactory, and the ERC-2470 factory. Each is pinned by address and runtime code hash in [`sdk/src/canonical.ts`](../sdk/src/canonical.ts) and [`foundry/canonical/mainnet.json`](../foundry/canonical/mainnet.json); none is modified.
 
-The one contract this project adds is `KeyRotationGuard` (about 130 lines, no owner, no admin function, not upgradeable, **not audited**). Its compiled artifact is pinned in [`sdk/src/guard-artifact.ts`](../sdk/src/guard-artifact.ts) (runtime code hash checked by `verifyConfiguration()`). It is deliberately *not* on the Treasury: a defect there could lock the assets, existing Treasuries would have to change, and a Safe v1.4.1 guard does not see module transactions (the Zodiac path) anyway (`RotationGuard.t.sol::test_moduleTransactions_areNotGuarded`). On the Operator Safe, the worst a defect can do is make the Operator Safe unusable; the admins then revoke its role and assign a new one, and nothing moves. The other Solidity in the repository is a test-only `MockERC20` and test code.
+The one contract this project adds is `KeyRotationGuard` (about 300 lines with comments, no owner, no admin function, not upgradeable, internally reviewed, **not audited**). Its compiled artifact is pinned in [`sdk/src/guard-artifact.ts`](../sdk/src/guard-artifact.ts) (runtime code hash checked by `verifyConfiguration()`). It is deliberately *not* on the Treasury: a defect there could lock the assets, existing Treasuries would have to change, and a Safe v1.4.1 guard does not see module transactions (the Zodiac path) anyway (`RotationGuard.t.sol::test_moduleTransactions_areNotGuarded`). On the Operator Safe, a defect can either make the Operator Safe unusable (the admins revoke its role and assign a new one; nothing moves) or let a key escape rotation, as the first version's did (THREAT_MODEL §5a). In both cases the Treasury stays bounded by the Zodiac policy. The other Solidity in the repository is a test-only `MockERC20` and test code.
 
 Deployments without the guard (`deployArchitecture({ rotationGuard: false })`, V1) are still supported; rotation is then enforced by the SDK only.
 
@@ -41,8 +41,18 @@ Every call reverts the whole transaction on failure:
 So the financial calls and the owner swap are atomic. `rotateKey()` is the same transaction with k = 0.
 
 The guard wraps the execution:
-- `checkTransaction`, before execution, requires CALL or a DELEGATECALL to MultiSendCallOnly, zero `safeTxGas` / `gasPrice`, and a single owner. It records that owner (K_n) and marks it used.
-- `checkAfterExecution`, after execution, requires a single owner other than K_n that was never used, threshold 1, the guard still installed, no module and no fallback handler.
+- `checkTransaction`, before execution, checks four things:
+  - the operation is a CALL, or a DELEGATECALL to MultiSendCallOnly;
+  - all refund fields are zero;
+  - the Safe is 1-of-1, and one ECDSA signature recovers to its owner (K_n);
+  - the structure: it parses the batch exactly as MultiSendCallOnly will run it, and the only call to the Safe itself is one `swapOwner(K_n → …)`, with no call to the guard.
+
+  It then records K_n and marks it used.
+- `checkAfterExecution`, after execution, requires:
+  - a single owner other than K_n that was never used and has no code;
+  - threshold 1;
+  - the guard still installed;
+  - no module and no fallback handler.
 
 Either hook failing reverts everything, including the financial calls. This holds for any transaction the Operator Safe executes, built by the SDK or not.
 

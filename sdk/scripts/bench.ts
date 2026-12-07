@@ -379,7 +379,7 @@ async function main() {
   p();
   p("- A is cheaper because it has no Safe signature check and no rotation, but its key is permanent: after its first transaction the public key is on chain for as long as it holds the role. C pays for one fresh key per operation.");
   p("- The rotation cost is dominated by `swapOwner` storage writes (new owner slot zero→non-zero, old slot cleared) and the MultiSendCallOnly DELEGATECALL frame.");
-  p("- The guard's cost is dominated by one zero→non-zero SSTORE per operation (the signer's entry in the used-owner registry, which makes rotating back to an old key impossible) plus its view calls into the Safe (owners, threshold, modules, guard and fallback-handler slots).");
+  p("- The guard's cost is one zero→non-zero SSTORE per operation (the signer's entry in the used-owner registry, which makes rotating back to an old key impossible), its view calls into the Safe (owners, threshold, nonce, transaction hash, modules, guard and fallback-handler slots), signer recovery (`ecrecover`), and parsing the batch to check its structure before execution.");
   p("- Gas is paid by the relayer account, never by the ephemeral keys (they hold no ETH and never send transactions).");
   writeFileSync(resolve(DOCS, "GAS_REPORT.md"), lines.join("\n") + "\n");
   console.log(lines.join("\n"));

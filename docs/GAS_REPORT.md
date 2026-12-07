@@ -20,14 +20,14 @@ Each of C and D is measured twice: on a V1 Operator Safe (no guard, rotation enf
 |---|---|---|---|---|
 | A. Direct EOA role member | 90033 | — | — | — |
 | B. Operator Safe, no rotation | 118876 (118864–118876) | +28843 (+32.0%) | — | — |
-| C. SDK operation (1 call), no guard | 155373 (155361–155373) | +65340 (+72.6%) | 110.0 (105.1–119.9) | 68 |
-| **C. SDK operation (1 call), rotation guard** | **207567** | +117534 (+130.5%) | 104.2 (96.4–110.2) | 70 |
-| C. SDK operation (2-call batch: approve + transfer), no guard | 195533 (195521–215445) | — | 115.4 (109.1–126.0) | 69 |
-| C. SDK operation (2-call batch), rotation guard | 247860 (247848–267748) | — | 113.2 (109.0–118.0) | 71 |
-| D. SDK rotation only, no guard | 84985 (84973–84985) | — | 118.4 (112.0–124.1) | 67 |
-| D. SDK rotation only, rotation guard | 137072 (137060–137072) | — | 115.2 (113.0–116.7) | 69 |
+| C. SDK operation (1 call), no guard | 155373 (155361–155373) | +65340 (+72.6%) | 102.2 (95.7–114.4) | 68 |
+| **C. SDK operation (1 call), rotation guard** | **223171 (223159–223191)** | +133138 (+147.9%) | 102.0 (94.3–107.9) | 70 |
+| C. SDK operation (2-call batch: approve + transfer), no guard | 195545 (195521–215445) | — | 108.0 (105.0–116.8) | 69 |
+| C. SDK operation (2-call batch), rotation guard | 264765 (264741–284685) | — | 108.6 (102.3–117.9) | 71 |
+| D. SDK rotation only, no guard | 84985 (84973–84985) | — | 116.0 (112.0–119.5) | 67 |
+| D. SDK rotation only, rotation guard | 151410 (151398–151430) | — | 112.8 (106.5–124.1) | 69 |
 
-Cost of rotation inside an operation (C − B): **36497 gas**. Cost of the nested Operator Safe (B − A): **28843 gas**. Cost of the rotation guard (C with guard − C without): **52194 gas** per operation (rotation only: 52087). Unsigned `simulate()`: 3.0 (2.5–3.8) ms.
+Cost of rotation inside an operation (C − B): **36497 gas**. Cost of the nested Operator Safe (B − A): **28843 gas**. Cost of the rotation guard (C with guard − C without): **67798 gas** per operation (rotation only: 66425). Unsigned `simulate()`: 2.8 (2.5–3.3) ms.
 
 SDK wall time uses the test fixture's LocalDevKeyManager (scrypt N=2^10); with the default N=2^15 add the generateKey + signDigest latencies from the key management table below. It is measured on a local Anvil with automine: it is the SDK's own overhead (pre-flight reads, policy check, simulation, signing, persistence, post-execution verification) plus instant inclusion. On a public network, add block inclusion (~12 s on Ethereum mainnet, plus `finality.confirmations`) and RPC round-trips: the request count above times the RPC latency (e.g. 60 requests × 50 ms ≈ 3 s).
 
@@ -37,8 +37,8 @@ SDK wall time uses the test fixture's LocalDevKeyManager (scrypt N=2^10); with t
 |---|---|---|---|---|
 | A. Direct EOA role member | 213175 (213175–219434) | — | — | — |
 | B. Operator Safe, no rotation | 242039 | +28864 (+13.5%) | — | — |
-| C. SDK operation, no guard | 284801 (284777–284801) | +71626 (+33.6%) | 1506.4 (245.8–3586.7) | 68 |
-| **C. SDK operation, rotation guard** | **337006 (330759–337018)** | +123831 (+58.1%) | 1369.9 (242.1–2838.3) | 70 |
+| C. SDK operation, no guard | 284789 (278542–284801) | +71614 (+33.6%) | 261.6 (247.5–4781.7) | 68 |
+| **C. SDK operation, rotation guard** | **352646 (352634–352666)** | +139471 (+65.4%) | 1360.9 (246.6–1699.4) | 70 |
 
 Wall time on a fork includes the fork's lazy state fetches from the upstream RPC on first access.
 
@@ -49,10 +49,10 @@ Wall time on a fork includes the fork's lazy state fetches from the upstream RPC
 | treasurySafe | 305847 |
 | roles | 190786 |
 | operatorSafe | 236464 |
-| rotationGuard | 689334 |
-| installGuard | 96896 |
-| bootstrapRotation | 137072 |
-| zodiacConfiguration | 514525 |
+| rotationGuard | 1120815 |
+| installGuard | 96908 |
+| bootstrapRotation | 151410 |
+| zodiacConfiguration | 514537 |
 
 `rotationGuard` deploys `KeyRotationGuard` once per chain through the ERC-2470 factory (0 when it already exists); `installGuard` is the Operator Safe's `setGuard` transaction.
 
@@ -62,24 +62,24 @@ Wall time on a fork includes the fork's lazy state fetches from the upstream RPC
 
 | Admin transaction | Gas | vs no rotation |
 |---|---|---|
-| One admin call (assign a role), 2 signatures, no rotation (outside the SDK; leaves both signers exposed) | 126338 (126326–126338) | — |
-| Same call + both signers replaced (SDK admin operation) | 185583 (185571–185583) | +59245 (+46.9%) |
-| Rotation only, 2 owners replaced | 119393 | — |
-| Rotation only, all 3 owners replaced (2 sign) | 148699 | — |
+| One admin call (assign a role), 2 signatures, no rotation (outside the SDK; leaves both signers exposed) | 126338 | — |
+| Same call + both signers replaced (SDK admin operation) | 185571 | +59233 (+46.9%) |
+| Rotation only, 2 owners replaced | 119381 (119381–119393) | — |
+| Rotation only, all 3 owners replaced (2 sign) | 148699 (148699–148711) | — |
 
-Replacing the signers costs about 29623 gas per replaced owner. Admin operations are rare (bootstrap, policy changes, revocation), so this is a one-off cost per administrative change, not per financial operation.
+Replacing the signers costs about 29617 gas per replaced owner. Admin operations are rare (bootstrap, policy changes, revocation), so this is a one-off cost per administrative change, not per financial operation.
 
 ## Key management and construction latency
 
 | Primitive | ms |
 |---|---|
-| LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): generateKey | 129.4 (126.2–155.1) |
-| LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): signDigest | 61.9 (60.4–63.6) |
-| LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): retireKey | 12.5 (9.4–13.9) |
-| MockKmsKeyManager (in-memory HSM, DER → low-s/v): generateKey | 0.244 (0.211–0.345) |
-| MockKmsKeyManager (in-memory HSM, DER → low-s/v): signDigest | 1.9 (1.6–3.8) |
-| MockKmsKeyManager (in-memory HSM, DER → low-s/v): retireKey | 0.003 (0.001–0.064) |
-| transaction construction (encode + EIP-712 hash) | 0.132 (0.122–1.8) |
+| LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): generateKey | 129.5 (127.6–152.9) |
+| LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): signDigest | 62.4 (60.1–65.0) |
+| LocalDevKeyManager (scrypt N=2^15, AES-256-GCM, fsync): retireKey | 12.5 (9.8–12.9) |
+| MockKmsKeyManager (in-memory HSM, DER → low-s/v): generateKey | 0.245 (0.219–0.390) |
+| MockKmsKeyManager (in-memory HSM, DER → low-s/v): signDigest | 2.6 (1.7–3.8) |
+| MockKmsKeyManager (in-memory HSM, DER → low-s/v): retireKey | 0.003 (0.001–0.044) |
+| transaction construction (encode + EIP-712 hash) | 0.134 (0.122–2.3) |
 
 The local development key store derives the file key with scrypt on every `generateKey` and `signDigest` (that dominates its latency, deliberately). The mock KMS is in-memory; a real KMS/HSM adds a network round-trip per call (typically 10–100 ms), twice per operation (generate successor, sign).
 
@@ -87,5 +87,5 @@ The local development key store derives the file key with scrypt on every `gener
 
 - A is cheaper because it has no Safe signature check and no rotation, but its key is permanent: after its first transaction the public key is on chain for as long as it holds the role. C pays for one fresh key per operation.
 - The rotation cost is dominated by `swapOwner` storage writes (new owner slot zero→non-zero, old slot cleared) and the MultiSendCallOnly DELEGATECALL frame.
-- The guard's cost is dominated by one zero→non-zero SSTORE per operation (the signer's entry in the used-owner registry, which makes rotating back to an old key impossible) plus its view calls into the Safe (owners, threshold, modules, guard and fallback-handler slots).
+- The guard's cost is one zero→non-zero SSTORE per operation (the signer's entry in the used-owner registry, which makes rotating back to an old key impossible), its view calls into the Safe (owners, threshold, nonce, transaction hash, modules, guard and fallback-handler slots), signer recovery (`ecrecover`), and parsing the batch to check its structure before execution.
 - Gas is paid by the relayer account, never by the ephemeral keys (they hold no ETH and never send transactions).

@@ -122,10 +122,12 @@ describe("EC-49 transactions the active key signs outside the SDK", () => {
       [
         "install a fallback handler (V1: EC-29)",
         [self(encodeFunctionData({ abi: parseAbi(["function setFallbackHandler(address)"]), functionName: "setFallbackHandler", args: [COMPATIBILITY_FALLBACK_HANDLER.address] })), rotate],
-        "FallbackHandlerSet()",
+        "SelfCallNotAllowed(bytes4)",
       ],
-      ["enable a module", [self(encodeFunctionData({ abi: safeAbi, functionName: "enableModule", args: [f.attacker] })), rotate], "ModuleEnabled()"],
-      ["remove the guard", [self(encodeFunctionData({ abi: safeAbi, functionName: "setGuard", args: ["0x0000000000000000000000000000000000000000"] })), rotate], "GuardChanged()"],
+      ["enable a module", [self(encodeFunctionData({ abi: safeAbi, functionName: "enableModule", args: [f.attacker] })), rotate], "SelfCallNotAllowed(bytes4)"],
+      ["remove the guard", [self(encodeFunctionData({ abi: safeAbi, functionName: "setGuard", args: ["0x0000000000000000000000000000000000000000"] })), rotate], "SelfCallNotAllowed(bytes4)"],
+      ["two rotations in one batch", [rotate, encodeSwapOwner(f.arch.operatorSafe, fresh, privateKeyToAddress(generatePrivateKey()))], "MultipleRotations()"],
+      ["rotate to a contract", [encodeSwapOwner(f.arch.operatorSafe, current, f.arch.zodiacRoles)], "SuccessorHasCode(address)"],
       ["rotate back to the bootstrap owner", [encodeSwapOwner(f.arch.operatorSafe, current, f.deployer.account.address)], "OwnerReused(address)"],
     ];
     for (const [what, inner, err] of attempts) {

@@ -1,7 +1,8 @@
 /**
  * KeyRotationGuard: the one contract this architecture adds (blueprints/03-api-contracts/key-rotation-guard.md).
- * A Safe v1.4.1 transaction guard on the Operator Safe only: no Operator Safe transaction executes unless it replaces
- * the signing owner with an owner the Safe never had. Deployed once per chain through the ERC-2470 factory (CREATE2,
+ * A Safe v1.4.1 transaction guard on the Operator Safe only: no Operator Safe transaction executes unless it is signed
+ * (ECDSA) by the sole owner, changes the Safe's configuration only through one swapOwner of that signer, and replaces
+ * the signer with a code-less owner the Safe never had. Deployed once per chain through the ERC-2470 factory (CREATE2,
  * salt 0), so its address follows from its creation code.
  */
 import { getContractAddress, parseAbi, zeroHash, type Address, type Hex, type PublicClient } from "viem";
@@ -24,6 +25,14 @@ export const rotationGuardAbi = parseAbi([
   "error GuardChanged()",
   "error ModuleEnabled()",
   "error FallbackHandlerSet()",
+  "error SignatureNotEcdsa()",
+  "error SignerNotOwner(address recovered)",
+  "error MalformedBatch()",
+  "error SelfCallNotAllowed(bytes4 selector)",
+  "error MultipleRotations()",
+  "error RotationOfNonSigner()",
+  "error CallToGuard()",
+  "error SuccessorHasCode(address owner)",
 ]);
 
 export const singletonFactoryAbi = parseAbi(["function deploy(bytes initCode, bytes32 salt) returns (address createdContract)"]);

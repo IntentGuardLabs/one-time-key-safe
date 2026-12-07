@@ -12,7 +12,7 @@ import {KeyRotationGuard, ISafeGuard, IERC165} from "../src/KeyRotationGuard.sol
 ///
 /// Setup mirrors the SDK installation: Operator Safe deployed with a bootstrap owner D, `setGuard` signed by D (its own
 /// transaction, unguarded), then the bootstrap rotation D → K0 under the guard; the Treasury assigns the role.
-contract RotationGuardTest is Base {
+abstract contract GuardBase is Base {
     KeyRotationGuard internal guard;
     Key internal d;
     Key internal k0;
@@ -71,6 +71,12 @@ contract RotationGuardTest is Base {
         return abi.encodeWithSelector(selector);
     }
 
+    function selfCallRejected(bytes4 selector) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(KeyRotationGuard.SelfCallNotAllowed.selector, selector);
+    }
+}
+
+contract RotationGuardTest is GuardBase {
     // ------------------------------------------------------------ installation
 
     function test_installation() public view {
@@ -132,17 +138,20 @@ contract RotationGuardTest is Base {
         );
     }
 
+    // Configuration changes are refused before execution (P6); the post-state checks (Q2, Q5-Q7) stay as a second
+    // layer and are exercised in GuardReview.t.sol (configurations that predate the guard).
+
     function test_removeOrReplaceGuard_reverts() public {
         expectBatchRejected(
             batch(selfCall(abi.encodeCall(ISafe.setGuard, (address(0)))), rotation(k0.addr, k1.addr)),
             k0.pk,
-            guardError(KeyRotationGuard.GuardChanged.selector)
+            selfCallRejected(ISafe.setGuard.selector)
         );
         KeyRotationGuard other = new KeyRotationGuard(); // a guard the attacker controls would be any other address
         expectBatchRejected(
-            batch(selfCall(abi.encodeCall(ISafe.setGuard, (address(other)))), rotation(k0.addr, k1.addr)),
+            batch(rotation(k0.addr, k1.addr), selfCall(abi.encodeCall(ISafe.setGuard, (address(other))))),
             k0.pk,
-            guardError(KeyRotationGuard.GuardChanged.selector)
+            selfCallRejected(ISafe.setGuard.selector)
         );
     }
 
@@ -150,7 +159,7 @@ contract RotationGuardTest is Base {
         expectBatchRejected(
             batch(selfCall(abi.encodeCall(ISafe.enableModule, (attacker))), rotation(k0.addr, k1.addr)),
             k0.pk,
-            guardError(KeyRotationGuard.ModuleEnabled.selector)
+            selfCallRejected(ISafe.enableModule.selector)
         );
     }
 
@@ -159,7 +168,7 @@ contract RotationGuardTest is Base {
         expectBatchRejected(
             batch(selfCall(abi.encodeCall(ISafe.setFallbackHandler, (Canonical.COMPATIBILITY_FALLBACK_HANDLER))), rotation(k0.addr, k1.addr)),
             k0.pk,
-            guardError(KeyRotationGuard.FallbackHandlerSet.selector)
+            selfCallRejected(ISafe.setFallbackHandler.selector)
         );
         assertEq(vm.load(address(operatorSafe), HANDLER_SLOT), bytes32(0));
     }
@@ -168,12 +177,12 @@ contract RotationGuardTest is Base {
         expectBatchRejected(
             batch(rotation(k0.addr, k1.addr), selfCall(abi.encodeCall(ISafe.addOwnerWithThreshold, (attacker, 1)))),
             k0.pk,
-            guardError(KeyRotationGuard.NotSingleOwner.selector)
+            selfCallRejected(ISafe.addOwnerWithThreshold.selector)
         );
         expectBatchRejected(
-            batch(rotation(k0.addr, k1.addr), selfCall(abi.encodeCall(ISafe.addOwnerWithThreshold, (attacker, 2)))),
+            batch(rotation(k0.addr, k1.addr), selfCall(abi.encodeCall(ISafe.changeThreshold, (1)))),
             k0.pk,
-            guardError(KeyRotationGuard.NotSingleOwner.selector)
+            selfCallRejected(ISafe.changeThreshold.selector)
         );
     }
 
@@ -204,16 +213,22 @@ contract RotationGuardTest is Base {
                 (inner.to, 0, inner.data, inner.operation, 0, 0, 0, address(0), payable(address(0)), innerSig)
             )
         );
-        // the inner checkTransaction fails NestedExecution; MultiSendCallOnly drops the reason (GS013)
-        expectBatchRejected(batch(reenter, rotation(k0.addr, k1.addr)), k0.pk, GS013);
-        assertEq(token.balanceOf(counterparty), 0);
+        // a direct self-call to execTransaction is refused before execution
+        expectBatchRejected(batch(reenter, rotation(k0.addr, k1.addr)), k0.pk, selfCallRejected(ISafe.execTransaction.selector));
+        // through another contract it reaches the inner checkTransaction, which fails NestedExecution (the lock).
+        // The relay records the inner revert reason and carries on; the outer transaction rotates and succeeds.
+        Reenterer r = new Reenterer();
+        Call memory viaContract = Call(address(r), 0, abi.encodeCall(Reenterer.forward, (address(operatorSafe), reenter.data)));
+        assertTrue(execOperator(batch(viaContract, rotation(k0.addr, k1.addr)), k0.pk));
+        assertEq(r.lastRevert(), abi.encodeWithSelector(KeyRotationGuard.NestedExecution.selector), "inner rejected by the lock");
+        assertEq(token.balanceOf(counterparty), 0, "the nested transfer never executed");
+        assertEq(operatorSafe.nonce(), n + 1, "only the outer transaction consumed a nonce");
     }
 
-    function test_callingTheHooksFromInsideATransaction_cannotSkipTheCheck() public {
-        // a batch that calls checkAfterExecution itself clears the lock early: the Safe's own post-check then fails
+    function test_callingTheGuardFromInsideATransaction_isRefused() public {
+        // calling checkAfterExecution early would clear the lock; any call to the guard is refused before execution
         Call memory hook = Call(address(guard), 0, abi.encodeCall(ISafeGuard.checkAfterExecution, (bytes32(0), true)));
-        expectBatchRejected(batch(rotation(k0.addr, k1.addr), hook), k0.pk, guardError(KeyRotationGuard.NoPrecheck.selector));
-        // calling checkTransaction while the lock is held fails NestedExecution (reason dropped by MultiSendCallOnly)
+        expectBatchRejected(batch(rotation(k0.addr, k1.addr), hook), k0.pk, guardError(KeyRotationGuard.CallToGuard.selector));
         Call memory pre = Call(
             address(guard),
             0,
@@ -222,7 +237,7 @@ contract RotationGuardTest is Base {
                 (address(0), 0, "", 0, 0, 0, 0, address(0), payable(address(0)), "", address(0))
             )
         );
-        expectBatchRejected(batch(rotation(k0.addr, k1.addr), pre), k0.pk, GS013);
+        expectBatchRejected(batch(rotation(k0.addr, k1.addr), pre), k0.pk, guardError(KeyRotationGuard.CallToGuard.selector));
     }
 
     function test_directHookCallsByOthers_areHarmless() public {
@@ -308,5 +323,15 @@ contract RotationGuardTest is Base {
         vm.prank(module);
         assertTrue(operatorSafe.execTransactionFromModule(attacker, 1 ether, "", CALL), "module path ignores the guard");
         assertEq(attacker.balance, 1 ether);
+    }
+}
+
+/// Calls `target` with `data` and records the revert reason instead of propagating it.
+contract Reenterer {
+    bytes public lastRevert;
+
+    function forward(address target, bytes calldata data) external {
+        (bool ok, bytes memory ret) = target.call(data);
+        if (!ok) lastRevert = ret;
     }
 }

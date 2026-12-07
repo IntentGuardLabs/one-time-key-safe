@@ -9,6 +9,7 @@ This document is the root reference for how this project is structured and how d
 ```
 .
 ├── README.md                      overview, reproduce, results
+├── LICENSE, THIRD_PARTY_NOTICES.md MIT; LGPL-3.0 material in foundry/canonical/
 ├── ARCHITECTURE.md                this file
 ├── CLAUDE.md                      agent instructions
 ├── blueprints/                    normative specs for sdk/ + foundry/ (01 lifecycle … 06 surfaces)
@@ -20,7 +21,7 @@ This document is the root reference for how this project is structured and how d
 │   ├── lib/forge-std/             git submodule
 │   ├── src/KeyRotationGuard.sol   the one added contract: rotation guard on the Operator Safe (not audited)
 │   ├── src/mocks/MockERC20.sol    test-only token
-│   └── test/                      Validation, Authorization, Atomicity, Adversarial, AdminRotation, RotationGuard, ForkAave
+│   └── test/                      Validation, Authorization, Atomicity, Adversarial, AdminRotation, RotationGuard, GuardReview, ForkAave
 ├── sdk/                           TypeScript SDK (@intentguard/contingency-sdk)
 │   ├── src/                       client, admin, safe, roles, verify, exposure, keys/, store/, deploy, policy, canonical, guard (+ generated guard-artifact)
 │   ├── test/                      unit, lifecycle, failures (EC-1…29), admin (EC-30…35), integrations, custody, admin-builder, guard (EC-49…53), fork/
