@@ -210,23 +210,27 @@ Results of the final run are in §6.
 | Persistent approvals outlive rotation | THREAT_MODEL residual risk | Exact-amount approvals; revoke in the same batch |
 | Not run on a public testnet | Local and fork only; `KeyRotationGuard` is deployed nowhere public | Sepolia deployment (canonical Safe and Roles exist there; the guard deploys through the ERC-2470 factory) |
 
-## 6. Results of the final run (2026-12-07, rotation guard)
+## 6. Results of the final run (2026-12-07, v0.1.0-alpha candidate, after the guard review)
 
-Run from a fresh `git clone` of commit `56c8a945` (submodules initialized: forge-std `15b2df92`), Node 22.22.0, pnpm 10.28.0, Foundry 1.5.1, `WEB3_INFURA_PROJECT_ID` set. All steps passed on the first attempt.
+Run from a fresh `git clone` of commit `17549e2f` (submodules initialized: forge-std `15b2df92`), Node 22.22.0, pnpm 10.28.0, Foundry 1.5.1, `WEB3_INFURA_PROJECT_ID` set. All steps passed on the first attempt.
 
 | Suite | Command | Result |
 |---|---|---|
-| Foundry (local + mainnet fork) | `cd foundry && forge build && forge test` | 63 passed, 0 failed, 0 skipped (43 earlier, unchanged, plus 20 in `RotationGuard.t.sol`) |
-| Guard artifact | `pnpm sync:guard`, then `git diff --exit-code src/guard-artifact.ts` | no drift: the SDK's creation code and runtime hash equal the fresh Foundry build |
+| Foundry (local + mainnet fork) | `cd foundry && forge build && forge test` | 82 passed, 0 failed, 0 skipped: 43 earlier (unchanged), 20 `RotationGuard.t.sol` (6 now expect the earlier, pre-execution rejection), 19 `GuardReview.t.sol` |
+| Guard artifact | `pnpm sync:guard`, then `git diff --exit-code src/guard-artifact.ts` | no drift |
 | SDK install / typecheck / build | `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build` | clean |
-| SDK local | `pnpm test` | 90 passed (16 unit, 10 lifecycle, 21 failures, 15 admin, 13 integrations, 7 custody, 4 admin builder, 4 guard), 4 fork tests skipped as designed. The 85 earlier tests are unchanged except that they run on the guarded deployment by default; EC-19 and EC-29 are pinned to V1 (`rotationGuard: false`), because with the guard the out-of-band transactions they need revert |
-| SDK mainnet fork | `pnpm test:fork` | 4 passed (105 s, Infura-backed Anvil fork). In the earlier working-tree run, the first attempt timed out in setup (`WaitForTransactionReceiptTimeoutError`, upstream RPC) and the rerun passed |
-| Demos | `pnpm demo:local`, `pnpm demo:fork` | complete. Local: 26/26 checks; three payments, each rotating (gas 224,727 for the first, which pays the registry's first write, then 207,639); the active key's out-of-band payment without rotation reverted with `OwnerNotRotated()`, nonce unchanged; relayer failure recovered; 0 exposed-and-authorized. Fork (with the guard): Aave approve + supply / withdraw / borrow with one rotation each (415,047 / 337,018 / 486,203 gas), three out-of-policy calls rejected before any key was generated, 0 exposed-and-authorized |
+| SDK local | `pnpm test` | 90 passed (16 unit, 10 lifecycle, 21 failures, 15 admin, 13 integrations, 7 custody, 4 admin builder, 4 guard), 4 fork tests skipped as designed. EC-19 and EC-29 run on V1 (`rotationGuard: false`) |
+| SDK mainnet fork | `pnpm test:fork` | 4 passed (104 s, Infura-backed Anvil fork) |
+| Demos | `pnpm demo:local`, `pnpm demo:fork` | complete. Local: 26/26 checks; three payments, each rotating (240,343 gas for the first, which pays the registry's first write; then 223,263 and 223,231); the active key's out-of-band payment without rotation reverted with `OwnerNotRotated()`, nonce unchanged; relayer failure recovered; 0 exposed-and-authorized. Fork (with the guard): Aave approve + supply / withdraw / borrow, one rotation each (432,016 / 352,678 / 501,937 gas); three out-of-policy calls rejected before any key was generated; 0 exposed-and-authorized |
 | Submission example | `pnpm example:submit` | complete: ethers / viem / web3.js submissions settled (13/13 checks each), `recover()` hand-back then settled, admin builder (both signing owners replaced, 9/9 checks), nothing pending |
-| Deploy script + example app | `pnpm deploy:arch …`, `pnpm app verify / transfer / rotate / status / report` on a fresh Anvil | guard deployed at `0xfC932f03…19b5` (689,334 gas) and installed; 26/26 configuration checks; transfer + rotation; report: 0 exposed-and-authorized, all Treasury owners `not_observed`, no pending payloads; the state directory contains no unsealed `execTransaction` calldata or signature |
-| Benchmarks | `BENCH_FORK=1 pnpm bench` (working tree, before the commit; same code) | [GAS_REPORT.md](GAS_REPORT.md) regenerated. SDK operation 155,373 without the guard, 207,567 with it: **+52,194 gas per operation** (rotation only: +52,087). Unchanged without the guard: rotation 36,497, nested Safe 28,843, admin rotation ≈ 29.6k per replaced owner. Fork (Aave withdraw): 284,801 without the guard, 337,006 with it. Guard deployment 689,334 gas once per chain; `setGuard` 96,896 once per Operator Safe |
+| Deploy script + example app | `pnpm deploy:arch …`, `pnpm app verify / transfer / rotate / status / report` on a fresh Anvil | guard deployed at `0x4128c149…CCc8E` (1,120,815 gas) and installed; 26/26 configuration checks; transfer + rotation; report: 0 exposed-and-authorized, no pending payloads; the state directory contains no unsealed `execTransaction` calldata or signature |
+| Benchmarks | `BENCH_FORK=1 pnpm bench` (working tree with the same contract and SDK code; only report text changed afterwards) | [GAS_REPORT.md](GAS_REPORT.md) regenerated. SDK operation 155,373 without the guard, 223,171 with it: **+67,798 gas per operation** (first guard version: +52,194; the review's checks cost about 15,600). Rotation only: +66,425. Fork (Aave withdraw): 284,789 without, 352,646 with the guard. Unchanged: rotation 36,497, nested Safe 28,843, admin rotation ≈ 29.6k per replaced owner |
 
-Not done: an independent audit of `KeyRotationGuard`; a public-testnet deployment; the research pipeline (`research/`) was not rerun (no code changed there).
+Not done: an independent audit of `KeyRotationGuard`; formal verification; a public-testnet deployment; the research pipeline was not rerun (only report wording changed: individual positions are no longer named).
+
+### Previous run (2026-12-07, first guard version, commit `56c8a945`)
+
+Foundry 63 passed; SDK 90 passed + 4 fork; demos, submission example, deploy script and example app (26/26 checks) complete; guard +52,194 gas per operation. That guard version was found bypassable afterwards (THREAT_MODEL §5a).
 
 ### Previous run (2026-12-06, after the builder review follow-up)
 
