@@ -2,7 +2,7 @@
 
 Source of truth for all design decisions. Agents read these before writing code.
 
-Scope: the Safe One-Time Key SDK (`sdk/`) and its contract-level validation (`foundry/`). The completed empirical study in `research/01-key-exposure-baseline/` has its own README and is not governed by these files.
+Scope: the Safe One-Time Key SDK (`sdk/`) and its contract-level validation (`foundry/`).
 
 API contracts: `03-api-contracts/safe-v1.4.1.md`, `03-api-contracts/zodiac-roles-v2.1.md`, `03-api-contracts/key-rotation-guard.md` (on-chain contracts, not HTTP services; the guard is the one contract this project adds). The SDK exposes no provider interface: it returns transaction payloads that the customer's own tooling submits (01).
 

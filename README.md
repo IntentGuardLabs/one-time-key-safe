@@ -234,9 +234,7 @@ pnpm example:submit
 
 For mainnet-fork tests, set `MAINNET_RPC_URL` (archive RPC) or `WEB3_INFURA_PROJECT_ID`, then run `pnpm test:fork` and `pnpm demo:fork` from `sdk/`. Use `BENCH_FORK=1 pnpm bench` to regenerate the gas report. The mainnet-fork tests use block 26,560,184.
 
-## Research and next steps
-
-The [key exposure baseline study](research/01-key-exposure-baseline/README.md) examines public-key exposure among authorities controlling wstETH positions in Aave V3 and SparkLend. Only aggregate findings are published.
+## Next steps
 
 Before production adoption, the guard requires independent auditing. Formal verification of the abstract invariant and its correspondence to Solidity, public testnet deployment and post-settlement administrative reorg handling remain open work.
 

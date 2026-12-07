@@ -226,7 +226,7 @@ Run from a fresh `git clone` of commit `17549e2f` (submodules initialized: forge
 | Deploy script + example app | `pnpm deploy:arch …`, `pnpm app verify / transfer / rotate / status / report` on a fresh Anvil | guard deployed at `0x4128c149…CCc8E` (1,120,815 gas) and installed; 26/26 configuration checks; transfer + rotation; report: 0 exposed-and-authorized, no pending payloads; the state directory contains no unsealed `execTransaction` calldata or signature |
 | Benchmarks | `BENCH_FORK=1 pnpm bench` (working tree with the same contract and SDK code; only report text changed afterwards) | [GAS_REPORT.md](GAS_REPORT.md) regenerated. SDK operation 155,373 without the guard, 223,171 with it: **+67,798 gas per operation** (first guard version: +52,194; the review's checks cost about 15,600). Rotation only: +66,425. Fork (Aave withdraw): 284,789 without, 352,646 with the guard. Unchanged: rotation 36,497, nested Safe 28,843, admin rotation ≈ 29.6k per replaced owner |
 
-Not done: an independent audit of `KeyRotationGuard`; formal verification; a public-testnet deployment; the research pipeline was not rerun (only report wording changed: individual positions are no longer named).
+Not done: an independent audit of `KeyRotationGuard`; formal verification; a public-testnet deployment.
 
 ### Previous run (2026-12-07, first guard version, commit `56c8a945`)
 

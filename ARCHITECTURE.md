@@ -13,8 +13,6 @@ This document is the root reference for how this project is structured and how d
 ├── ARCHITECTURE.md                this file
 ├── blueprints/                    normative specs for sdk/ + foundry/ (01 lifecycle … 06 surfaces)
 ├── docs/                          ARCHITECTURE, THREAT_MODEL, VALIDATION, GAS_REPORT (+ bench-results.json)
-├── research/
-│   └── 01-key-exposure-baseline/  completed exposure study (Python pipeline, own README/REPORT; data/ not committed)
 ├── foundry/                       contract-level validation against canonical bytecode
 │   ├── canonical/                 verified mainnet runtime code + Roles compiler inputs
 │   ├── lib/forge-std/             git submodule

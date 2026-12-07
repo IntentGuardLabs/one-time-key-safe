@@ -1,7 +1,7 @@
 /**
  * Exposure report. "Exposed" means a signature, hence the public key, has been disclosed. It indicates
  * dependence on the hardness of secp256k1 discrete logarithms for that key; it is NOT evidence that the
- * private key can currently be recovered (same convention as research/01-key-exposure-baseline).
+ * private key can currently be recovered.
  */
 import {
   decodeFunctionData,

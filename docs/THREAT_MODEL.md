@@ -6,7 +6,7 @@ Scope: the Safe One-Time Key SDK (`sdk/`) and the contract architecture validate
 
 **Asset.** Funds and DeFi positions held by a Treasury Safe that are operated day to day by an automated or semi-automated operator.
 
-**Concern.** Any ECDSA key whose public key is on chain depends on the hardness of the secp256k1 discrete logarithm for as long as that key keeps authority. An address alone does not reveal the public key; the first signature does. The baseline study (`research/01-key-exposure-baseline/`) measures how widespread such exposure is.
+**Concern.** Any ECDSA key whose public key is on chain depends on the hardness of the secp256k1 discrete logarithm for as long as that key keeps authority. An address alone does not reveal the public key; the first signature does.
 
 This work does **not** assume that any reported cryptanalytic breakthrough against secp256k1 has been independently confirmed. It also does not treat an exposed public key as proof that its private key can currently be recovered. Exposure is a dependency on an assumption, not a compromise.
 
@@ -212,4 +212,4 @@ Lesson for the formal model (03 key-rotation-guard "Formal verification target")
 - Keep Zodiac policies minimal: pin beneficiaries to the avatar (`c.avatar`), cap amounts, use allowances for rate limits.
 - Route `onAlert` critical alerts to the Treasury admins with the attached `adminActions`.
 - Pick `finality.confirmations` for the chain (Ethereum mainnet: wait for finalized epochs if reorg risk matters).
-- Treat Treasury admin keys as the dominant long-term exposure; see `research/01-key-exposure-baseline` for how often such keys are exposed in practice. Run every administrative change through `buildAdminTransaction` / `finalizeAdminTransaction` / `settleAdminTransaction` (or `prepareAdminOperation` / `executeAdminOperation`), so the signing owners are replaced in the same transaction; generate each replacement on the device that will hold it, and never reuse it elsewhere before it signs for the Treasury.
+- Treat Treasury admin keys as the dominant long-term exposure. Run every administrative change through `buildAdminTransaction` / `finalizeAdminTransaction` / `settleAdminTransaction` (or `prepareAdminOperation` / `executeAdminOperation`), so the signing owners are replaced in the same transaction; generate each replacement on the device that will hold it, and never reuse it elsewhere before it signs for the Treasury.

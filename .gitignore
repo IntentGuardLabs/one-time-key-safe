@@ -1,5 +1,5 @@
-# Per-address research data: never commit (publish aggregates only)
-research/**/data/
+# Research study: kept locally, not published
+research/
 reports/
 .venv/
 __pycache__/

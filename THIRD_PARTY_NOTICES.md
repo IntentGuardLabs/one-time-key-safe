@@ -16,4 +16,4 @@ Package dependencies are installed by the package managers, not vendored. Runtim
 | `@safe-global/safe-deployments` | MIT |
 | `zodiac-roles-sdk` (and its dependency `zodiac-roles-deployments`) | LGPL-3.0-or-later |
 
-The SDK uses `zodiac-roles-sdk` as an unmodified library dependency. Anyone who bundles the SDK into a distributed artifact should comply with the LGPL for that library. All other transitive runtime dependencies are MIT, ISC, BSD, Apache-2.0 or 0BSD (`pnpm licenses list --prod`). Research dependencies (`research/01-key-exposure-baseline/requirements.txt`) are MIT, Apache-2.0, BSD and PSF-based (matplotlib).
+The SDK uses `zodiac-roles-sdk` as an unmodified library dependency. Anyone who bundles the SDK into a distributed artifact should comply with the LGPL for that library. All other transitive runtime dependencies are MIT, ISC, BSD, Apache-2.0 or 0BSD (`pnpm licenses list --prod`).

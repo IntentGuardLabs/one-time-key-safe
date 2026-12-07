@@ -24,7 +24,7 @@ interface IAavePool {
 /// Ethereum mainnet fork: a Treasury Safe holding wstETH operates an Aave V3 position through Zodiac Roles,
 /// with the Operator Safe key rotating K0 -> K1 -> K2 -> K3. Skips without MAINNET_RPC_URL / WEB3_INFURA_PROJECT_ID.
 contract ForkAaveTest is Base {
-    uint256 internal constant FORK_BLOCK = 26_560_184; // same block as research/01-key-exposure-baseline
+    uint256 internal constant FORK_BLOCK = 26_560_184; // same block as the SDK fork tests and demos
     IAavePool internal constant POOL = IAavePool(0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2);
     address internal constant WSTETH = 0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0;
     address internal constant A_WSTETH = 0x0B925eD163218f6662a35e0f0371Ac234f9E9371;

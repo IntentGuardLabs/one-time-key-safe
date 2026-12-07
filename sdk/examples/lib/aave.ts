@@ -5,7 +5,7 @@
 import { encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, parseUnits, type Address, type Hex, type PublicClient, type TestClient } from "viem";
 import { c, type FinancialCall, type Permission } from "../../src/index.js";
 
-/** Same block as research/01-key-exposure-baseline. */
+/** Mainnet fork block used by the fork tests, demos and benchmark. */
 export const FORK_BLOCK = 26_560_184n;
 export const POOL: Address = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2";
 export const WSTETH: Address = "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0";
