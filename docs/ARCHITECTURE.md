@@ -2,6 +2,201 @@
 
 Design rationale and security properties: [THREAT_MODEL.md](THREAT_MODEL.md). Verification and test inventory: [VALIDATION.md](VALIDATION.md). Normative specifications: [`blueprints/`](../blueprints/README.md) (lifecycle 01, types 02, contract interfaces 03, failure modes 04, storage 05).
 
+## Overview
+
+The architecture separates custody, financial permissions and
+operational signing authority.
+
+- **Treasury Safe:** existing Safe holding assets and DeFi positions.
+- **Zodiac Roles:** defines what financial operations are permitted.
+- **Operator Safe:** persistent operational identity with a rotating owner.
+- **KeyRotationGuard:** enforces mandatory key rotation on-chain.
+- **Safe One-Time Key SDK:** manages the key lifecycle and builds transactions.
+
+```mermaid
+flowchart TB
+    subgraph OFF["Off-chain infrastructure"]
+        direction LR
+        KM["Key Manager<br/>KMS / HSM"]
+        SDK["Safe One-Time Key SDK"]
+        REL["Transaction Submitter<br/>Wallet / Relayer"]
+
+        KM <-->|Generate keys and sign| SDK
+        SDK -->|Signed payload| REL
+    end
+
+    subgraph ON["Ethereum"]
+        direction TB
+
+        OP["Operator Safe · 1-of-1<br/>Persistent operational identity<br/>Rotating owner: K_n"]
+
+        GUARD["KeyRotationGuard<br/>Mandatory key rotation<br/>Prevents key reuse"]
+
+        ROLES["Zodiac Roles V2.1<br/>Financial permissions"]
+
+        TREASURY["Treasury Safe · M-of-N<br/>Existing assets and positions"]
+
+        DEFI["DeFi Protocols / Tokens"]
+
+        OP <-->|Pre and post execution checks| GUARD
+        OP -->|Execute with role| ROLES
+        ROLES -->|Module execution| TREASURY
+        TREASURY -->|Financial operation| DEFI
+    end
+
+    ADMIN["Treasury Administrators<br/>Cold signing keys"]
+
+    REL -->|execTransaction| OP
+    ADMIN -.->|Administrative control| TREASURY
+
+    classDef existing fill:#dbeafe,stroke:#3b82f6,color:#172554
+    classDef added fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef external fill:#f1f5f9,stroke:#94a3b8,color:#1e293b
+
+    class OP,ROLES,TREASURY existing
+    class SDK,GUARD added
+    class KM,REL,ADMIN,DEFI external
+```
+
+- **Blue:** existing, unmodified Safe and Zodiac contracts.
+- **Green:** components introduced by this project.
+- **Grey:** external infrastructure.
+
+The Treasury Safe retains its address, assets and DeFi positions.
+Zodiac permissions are assigned to the Operator Safe rather than
+directly to an EOA, allowing the operational signing key to change
+without modifying financial permissions.
+
+The KeyRotationGuard is installed exclusively on the Operator Safe.
+If the guard becomes unusable, Treasury administrators can revoke
+the Operator Safe's permissions and appoint a replacement without
+migrating assets.
+
+## Transaction lifecycle
+
+Every operational transaction combines the financial operation
+and the replacement of its signing key in a single atomic transaction.
+
+```mermaid
+sequenceDiagram
+    participant SDK as Safe One-Time Key SDK
+    participant KM as Key Manager
+    participant R as Submitter
+    participant O as Operator Safe
+    participant G as KeyRotationGuard
+    participant Z as Zodiac Roles
+    participant T as Treasury Safe
+    participant D as DeFi Protocol
+
+    SDK->>KM: Generate successor K_n+1
+    SDK->>KM: Sign transaction with K_n
+    KM-->>SDK: ECDSA signature
+    SDK->>R: Signed transaction payload
+
+    rect rgba(100, 150, 200, 0.1)
+        Note over R,D: Single atomic Ethereum transaction
+
+        R->>O: execTransaction()
+        Note over O: Verify current owner signature
+
+        O->>G: checkTransaction()
+        G-->>O: Transaction structure validated
+
+        Note over O: Execute MultiSendCallOnly batch
+
+        O->>Z: execTransactionWithRole()
+        Note over Z: Validate financial permissions
+
+        Z->>T: execTransactionFromModule()
+        T->>D: Financial operation
+        D-->>T: Success
+        T-->>Z: Success
+        Z-->>O: Success
+
+        O->>O: swapOwner(K_n, K_n+1)
+
+        O->>G: checkAfterExecution()
+        G-->>O: Rotation invariant satisfied
+
+        O-->>R: Success
+    end
+
+    R-->>SDK: Transaction hash
+    SDK->>SDK: Verify execution and settle
+    SDK->>KM: Retire K_n after finality
+```
+
+If the financial operation fails, the key rotation fails, or either
+guard check fails, the entire SDK-built transaction reverts.
+
+The guard enforces rotation independently of the SDK. Transactions
+constructed using other tooling must satisfy the same on-chain
+rotation invariant.
+
+## Signing key lifecycle
+
+A conventional long-lived signing key remains authorized after
+its public key has been disclosed through its first signature.
+
+With one-time operational keys, each successful transaction revokes
+the signing authority that authorized it.
+
+```mermaid
+flowchart LR
+    subgraph OLD["Conventional signing key"]
+        direction LR
+
+        A["K_0<br/>Public key unexposed"]
+        B["First signature"]
+        C["K_0 remains authorized<br/>Public key exposed"]
+
+        A --> B --> C
+    end
+
+    subgraph NEW["One-time operational keys"]
+        direction LR
+
+        K0["K_0<br/>Active"]
+        TX0["Transaction 1<br/>Execute + rotate"]
+        K1["K_1<br/>Active"]
+        TX1["Transaction 2<br/>Execute + rotate"]
+        K2["K_2<br/>Active"]
+
+        K0 --> TX0 --> K1 --> TX1 --> K2
+
+        TX0 --> R0["K_0 revoked"]
+        TX1 --> R1["K_1 revoked"]
+    end
+
+    classDef active fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef exposed fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef retired fill:#e2e8f0,stroke:#94a3b8,color:#475569
+    classDef operation fill:#dbeafe,stroke:#3b82f6,color:#172554
+
+    class A,K0,K1,K2 active
+    class C exposed
+    class R0,R1 retired
+    class B,TX0,TX1 operation
+```
+
+The objective is to minimize the period during which a disclosed
+public key retains signing authority.
+
+This does not make ECDSA post-quantum secure. The key remains
+exposed and authorized between signature disclosure and successful
+transaction inclusion. Failed transactions, delayed submissions
+and chain reorganizations can extend this exposure window.
+
+The guard also cannot guarantee that a successor key has never
+been exposed elsewhere. Fresh key generation remains the
+responsibility of the key management infrastructure.
+
+Treasury administrative key rotation is managed by the SDK
+and is not enforced by the Operator Safe's guard.
+
+See [THREAT_MODEL.md](THREAT_MODEL.md) for the complete security
+model, assumptions and limitations.
+
 ## 1. Contracts (Safe and Zodiac unmodified; one added guard)
 
 | Component | Contract | Configuration |
