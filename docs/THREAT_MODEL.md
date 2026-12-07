@@ -39,7 +39,7 @@ Expected state after a successful, finalized bootstrap (`deployArchitecture` or 
 | Replacement Treasury owners | Unexposed, if generated fresh (the SDK checks: no code, no sent transaction) |
 | Admins who did not sign | Unchanged; replaced as well if exposure is observed (EC-31) |
 | Initial Operator Safe owner K0 | Unexposed (never signed) |
-| Deployer (bootstrap owner of the Operator Safe) | Exposed, no longer an owner (swapped for K0) |
+| Deployer (bootstrap owner of the Operator Safe) | Exposed, no longer an owner (swapped for K0). With the guard, it signed `setGuard` before that swap, which ran under the guard and recorded it as used: it can never become owner again (04 EC-53) |
 | Treasury Safe, Operator Safe, Roles | Contracts: no signing key of their own |
 | Relayer / deployer accounts | Exposed; pay gas, hold no authority over the Treasury |
 

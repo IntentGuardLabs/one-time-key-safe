@@ -193,18 +193,27 @@ Results of the final run are in §6.
 | Persistent approvals outlive rotation | THREAT_MODEL residual risk | Exact-amount approvals; revoke in the same batch |
 | Not run on a public testnet | Local and fork only; `KeyRotationGuard` is deployed nowhere public | Sepolia deployment (canonical Safe and Roles exist there; the guard deploys through the ERC-2470 factory) |
 
-## 6. Results of the final run (2026-12-06, after the review follow-up)
+## 6. Results of the final run (2026-12-07, rotation guard)
+
+Run from a fresh `git clone` of commit `56c8a945` (submodules initialized: forge-std `15b2df92`), Node 22.22.0, pnpm 10.28.0, Foundry 1.5.1, `WEB3_INFURA_PROJECT_ID` set. All steps passed on the first attempt.
 
 | Suite | Command | Result |
 |---|---|---|
-| Foundry (local + mainnet fork) | `cd foundry && forge test` (with `WEB3_INFURA_PROJECT_ID`) | 43 passed, 0 failed, 0 skipped (no contract changes) |
-| SDK typecheck / build | `pnpm typecheck`, `pnpm build` | clean |
-| SDK local | `pnpm test` (run twice in a row) | 85 passed (15 unit, 10 lifecycle, 21 failures, 15 admin, 13 integrations, 7 custody, 4 admin builder), 4 fork tests skipped as designed, both runs. The 74 earlier tests are unchanged except where they read the removed plaintext fields: they now open the sealed payload (`fx.payloadOf`) |
-| SDK mainnet fork | `pnpm test:fork` | 4 passed (~95 s this run; ~83–127 s across runs, Infura-backed Anvil fork) |
-| Submission example | `pnpm example:submit` | complete: ethers / viem / web3.js submissions settled (13/13 checks each), `recover()` hand-back, admin builder (both signing owners replaced, 9/9 checks), nothing pending |
-| Demos | `pnpm demo:local`, `pnpm demo:fork` | complete; local: 0 exposed-and-authorized keys; fork: Aave supply / withdraw / borrow with one rotation each, three out-of-policy calls rejected before any key was generated, 0 exposed-and-authorized |
-| Deploy script + example app | `pnpm deploy:arch …`, `pnpm app verify / transfer / rotate / status / report` on a fresh Anvil | 25/25 configuration checks; both signing admins replaced; transfer + rotation; status: nothing pending; report: 0 exposed-and-authorized, all Treasury owners `not_observed`, no pending payloads; `state.json` contains no plaintext payload or signature |
-| Benchmarks | `BENCH_FORK=1 BENCH_N=10 pnpm bench` | [GAS_REPORT.md](GAS_REPORT.md) regenerated. Gas unchanged within noise (sealing is off chain): SDK operation 155,367 vs 155,349; rotation 36,491; nested Safe 28,843; admin rotation ≈ 29.6k per replaced owner. Local latency per operation 104–111 ms (before: 101–105 ms; payload sealing and the exposure check). Fork latency median 1,380 ms vs 392 ms in the previous run, with overlapping ranges (248–2,490 ms vs 249–2,868 ms): upstream RPC variance, not a code path (the fork run makes the same 68 RPC requests per operation) |
+| Foundry (local + mainnet fork) | `cd foundry && forge build && forge test` | 63 passed, 0 failed, 0 skipped (43 earlier, unchanged, plus 20 in `RotationGuard.t.sol`) |
+| Guard artifact | `pnpm sync:guard`, then `git diff --exit-code src/guard-artifact.ts` | no drift: the SDK's creation code and runtime hash equal the fresh Foundry build |
+| SDK install / typecheck / build | `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build` | clean |
+| SDK local | `pnpm test` | 90 passed (16 unit, 10 lifecycle, 21 failures, 15 admin, 13 integrations, 7 custody, 4 admin builder, 4 guard), 4 fork tests skipped as designed. The 85 earlier tests are unchanged except that they run on the guarded deployment by default; EC-19 and EC-29 are pinned to V1 (`rotationGuard: false`), because with the guard the out-of-band transactions they need revert |
+| SDK mainnet fork | `pnpm test:fork` | 4 passed (105 s, Infura-backed Anvil fork). In the earlier working-tree run, the first attempt timed out in setup (`WaitForTransactionReceiptTimeoutError`, upstream RPC) and the rerun passed |
+| Demos | `pnpm demo:local`, `pnpm demo:fork` | complete. Local: 26/26 checks; three payments, each rotating (gas 224,727 for the first, which pays the registry's first write, then 207,639); the active key's out-of-band payment without rotation reverted with `OwnerNotRotated()`, nonce unchanged; relayer failure recovered; 0 exposed-and-authorized. Fork (with the guard): Aave approve + supply / withdraw / borrow with one rotation each (415,047 / 337,018 / 486,203 gas), three out-of-policy calls rejected before any key was generated, 0 exposed-and-authorized |
+| Submission example | `pnpm example:submit` | complete: ethers / viem / web3.js submissions settled (13/13 checks each), `recover()` hand-back then settled, admin builder (both signing owners replaced, 9/9 checks), nothing pending |
+| Deploy script + example app | `pnpm deploy:arch …`, `pnpm app verify / transfer / rotate / status / report` on a fresh Anvil | guard deployed at `0xfC932f03…19b5` (689,334 gas) and installed; 26/26 configuration checks; transfer + rotation; report: 0 exposed-and-authorized, all Treasury owners `not_observed`, no pending payloads; the state directory contains no unsealed `execTransaction` calldata or signature |
+| Benchmarks | `BENCH_FORK=1 pnpm bench` (working tree, before the commit; same code) | [GAS_REPORT.md](GAS_REPORT.md) regenerated. SDK operation 155,373 without the guard, 207,567 with it: **+52,194 gas per operation** (rotation only: +52,087). Unchanged without the guard: rotation 36,497, nested Safe 28,843, admin rotation ≈ 29.6k per replaced owner. Fork (Aave withdraw): 284,801 without the guard, 337,006 with it. Guard deployment 689,334 gas once per chain; `setGuard` 96,896 once per Operator Safe |
+
+Not done: an independent audit of `KeyRotationGuard`; a public-testnet deployment; the research pipeline (`research/`) was not rerun (no code changed there).
+
+### Previous run (2026-12-06, after the builder review follow-up)
+
+Foundry 43 passed; SDK 85 passed + 4 fork; demos, submission example, deploy script and example app (25/25 checks) complete; benchmarks: SDK operation 155,367, rotation 36,491, nested Safe 28,843.
 
 Defect found while adding admin rotation: the Treasury signature scan (exposure report, now also run before every admin operation) issued one `eth_getLogs` over 50,000 blocks, which the fork's upstream provider rejects (limit 10,000). It now scans in 5,000-block chunks (02 changelog).
 
