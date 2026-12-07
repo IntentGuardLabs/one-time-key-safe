@@ -11,7 +11,6 @@ This document is the root reference for how this project is structured and how d
 ├── README.md                      overview, reproduce, results
 ├── LICENSE, THIRD_PARTY_NOTICES.md MIT; LGPL-3.0 material in foundry/canonical/
 ├── ARCHITECTURE.md                this file
-├── CLAUDE.md                      agent instructions
 ├── blueprints/                    normative specs for sdk/ + foundry/ (01 lifecycle … 06 surfaces)
 ├── docs/                          ARCHITECTURE, THREAT_MODEL, VALIDATION, GAS_REPORT (+ bench-results.json)
 ├── research/
@@ -36,7 +35,7 @@ Blueprints in `blueprints/` are the single source of truth for all design decisi
 
 ### Reading Order for Agents
 
-**New to the project**: Read CLAUDE.md → this file → `blueprints/README.md` → then task-specific blueprints.
+**New to the project**: Read this file → `blueprints/README.md` → then task-specific blueprints.
 
 **Implementing a module**: `02-data-contracts.md` (your I/O contract) → `03-api-contracts/` (your APIs) → `04-edge-cases.md` (your failure modes) → `05-database-schema.md` (your cache table)
 
@@ -65,9 +64,8 @@ Blueprints in `blueprints/` are the single source of truth for all design decisi
 
 ## Agent System
 
-See `.claude/agents/README.md` for the full agent index.
+Agent configuration (`.claude/`) is local to each contributor and not committed.
 
 Key rules:
 - Only the dev agent modifies source code and blueprints
-- Specialist agents (testing, security, review) write to `reports/` and `tests/`
-- All agents read CLAUDE.md before starting work
+- Specialist agents (testing, security, review) write to `reports/` (not committed); testing also writes `sdk/test/` and `foundry/test/`

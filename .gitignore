@@ -29,3 +29,10 @@ coverage/
 # SDK runtime state (key store, state store with sealed payloads) and deployment output
 **/.contingency/
 sdk/deployment.json
+
+# AI agent configuration: local to each contributor, never committed
+.claude/
+.agents/
+/CLAUDE.md
+CLAUDE.local.md
+/AGENTS.md
