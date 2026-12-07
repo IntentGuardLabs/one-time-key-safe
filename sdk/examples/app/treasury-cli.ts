@@ -30,9 +30,9 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import {
   AesGcmPayloadVault,
-  ContingencyClient,
+  SafeOneTimeKeyClient,
   FileStateStore,
-  isContingencyError,
+  isSafeOneTimeKeyError,
   LocalDevKeyManager,
   LocalRelayer,
   type FinancialCall,
@@ -41,7 +41,7 @@ import {
 const RELAYER_DEV_KEY: Hex = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const json = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x), 2);
 
-function client(): ContingencyClient {
+function client(): SafeOneTimeKeyClient {
   const d = JSON.parse(readFileSync(process.env.DEPLOYMENT ?? "deployment.json", "utf8")) as {
     chainId: number;
     rpcUrl: string;
@@ -58,7 +58,7 @@ function client(): ContingencyClient {
   const pc = createPublicClient({ chain, transport, pollingInterval: d.chainId === 31337 ? 100 : 4_000 }) as PublicClient;
   const relayerKey = (process.env.RELAYER_PRIVATE_KEY as Hex | undefined) ?? (d.chainId === 31337 ? RELAYER_DEV_KEY : undefined);
   if (!relayerKey) throw new Error("RELAYER_PRIVATE_KEY is required outside chain 31337");
-  return new ContingencyClient({
+  return new SafeOneTimeKeyClient({
     chainId: d.chainId,
     publicClient: pc,
     treasurySafe: d.treasurySafe,
@@ -120,7 +120,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  if (isContingencyError(e)) console.error(`${e.code}: ${e.message}${e.details ? `\n${json(e.details)}` : ""}`);
+  if (isSafeOneTimeKeyError(e)) console.error(`${e.code}: ${e.message}${e.details ? `\n${json(e.details)}` : ""}`);
   else console.error(e);
   process.exit(1);
 });

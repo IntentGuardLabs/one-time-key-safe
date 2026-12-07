@@ -12,14 +12,14 @@ import {
   AesGcmPayloadVault,
   c,
   COMPATIBILITY_FALLBACK_HANDLER,
-  ContingencyClient,
+  SafeOneTimeKeyClient,
   deployArchitecture,
   deployerRelayer,
   deploySafe,
   execSafeAsOwners,
   executeAdminOperation,
   FileStateStore,
-  isContingencyError,
+  isSafeOneTimeKeyError,
   LocalDevKeyManager,
   LocalRelayer,
   planOwnerReplacements,
@@ -83,7 +83,7 @@ async function bareSafe(n: number, t: bigint) {
 
 async function rejects(p: Promise<unknown>, code: ErrorCode): Promise<{ message: string; details: Record<string, unknown> }> {
   const e = await p.catch((x) => x);
-  expect(isContingencyError(e, code), String(e)).toBe(true);
+  expect(isSafeOneTimeKeyError(e, code), String(e)).toBe(true);
   return e as { message: string; details: Record<string, unknown> };
 }
 
@@ -129,7 +129,7 @@ describe("bootstrap and existing Treasuries", () => {
 
     const counterparty = fresh(1)[0]!.address;
     const permissions = () => [{ targetAddress: token, signature: "transfer(address,uint256)", condition: c.calldataMatches([counterparty, c.lte(LIMIT)], ["address", "uint256"]) }];
-    const dir = mkdtempSync(join(tmpdir(), "contingency-admin-"));
+    const dir = mkdtempSync(join(tmpdir(), "safe-one-time-key-admin-"));
     const keyManager = new LocalDevKeyManager({ dir: join(dir, "keys"), passphrase: "p", scryptN: 2 ** 10 });
     const base = { deployer, threshold: 2n, keyManager, roleKey: ROLE_KEY, permissions, existingTreasury: treasury };
 
@@ -148,7 +148,7 @@ describe("bootstrap and existing Treasuries", () => {
     expect(after.threshold).toBe(2n);
     expect(await pc.readContract({ address: token, abi: erc20, functionName: "balanceOf", args: [treasury] })).toBe(parseUnits("5000", 18));
 
-    const client = new ContingencyClient({
+    const client = new SafeOneTimeKeyClient({
       chainId: anvil.chainId,
       publicClient: pc,
       treasurySafe: treasury,

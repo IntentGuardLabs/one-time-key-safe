@@ -1,15 +1,16 @@
-# 02 — Data Contracts (Contingency SDK)
+# 02 — Data Contracts (Safe One-Time Key SDK)
 
 ## Changelog
 - 2026-12-05: Initial version: client config, KeyManager, Relayer, StateStore, records, results, reports.
 - 2026-12-05: `OperationRecord.createdAtBlock` (bounds the ExecutionSuccess log search during recovery); error code `SIGNING_FAILED` (04 EC-9).
 - 2026-12-05: `StoreState.expectedOperatorNonce` (04 EC-29). `checkPolicy` returns `{ ok: true, callReverts }` when Roles authorizes the call and the call itself reverts (04 EC-2).
 - 2026-12-05: `OperationRecord.submitAttempts` (bounds re-broadcasts, counts failed submissions too) and `revertedTxHash` (a mined revert is final for that operation: recovery rotates, never re-executes).
-- 2026-12-06: EIP-1193 provider and adapters (01, 03 `eip1193-provider.md`, 04 EC-36…EC-42): `ContingencyProvider`, `ContingencyClient.provider()`, `safeTransactionToCalls`, `executeSafeTransaction`, `rolesCallToFinancialCall`, `executeRolesCalls`; error code `UNSUPPORTED_TRANSACTION`.
-- 2026-12-06: Builder API (01 "build → submit → settle", 04 EC-36…EC-42). Replaces the EIP-1193 provider and the Safe / Zodiac adapters of the previous entry, which are removed with error code `UNSUPPORTED_TRANSACTION`. New: `TransactionPayload`, `BuiltOperation`, `RecoverOptions`, `RecoveryResult`; client methods `buildTransaction`, `buildBatch`, `buildRotation`, `settle`, `recover`; error codes `OPERATION_PENDING`, `RECOVERY_REQUIRED`, `UNKNOWN_TRANSACTION`. `ContingencyClientConfig.relayer` is optional (required by `execute*` and `executeAdminOperation`); `stateStore` is accepted as the name of `store`. `ContingencySDK` is exported as an alias of `ContingencyClient`.
-- 2026-12-06: Review of the builder API (01 rule 9, "Exposure monitoring", admin builder; 04 EC-43…EC-48). `ContingencyClientConfig.payloadVault` (**required**) and `exposureAlerts`; `PayloadVault`, `SealedPayload`, `AesGcmPayloadVault`. `OperationRecord.signature` and `execCalldata` are replaced by `sealedPayload`; `OperationRecord.recoveryAttempts`; `submitAttempts` is never reset. `KeyRecord.exposureAlert`. `StoreState.adminOperations: AdminOperationRecord[]`. `StatusReport`: per pending operation `signedAt` / `submitAttempts` / `recoveryAttempts`, `exposure`, `pendingAdminOperations`. `ExposureReport.pendingPayloads`. Alert code `EXPOSURE_DURATION`. Client methods `buildAdminTransaction`, `finalizeAdminTransaction`, `settleAdminTransaction`; `AdminTransactionRequest`. Redaction of payload-sized hex in log lines, alerts and `ContingencyError` messages and details. The `verifyConfiguration` function takes `atBlock` (state reads and the Roles log range end there), used to decide the baseline after a settled admin operation.
-- 2026-12-06: Treasury administrative operations (01, 04 EC-30…EC-35): `AdminCall`, `OwnerReplacement`, `AdminOperationRequest`, `PreparedAdminOperation`, `AdminExecutionResult`, `prepareTreasuryConfiguration`, `ContingencyClient.executeAdminOperation`; error codes `ADMIN_ROTATION_INVALID`, `ADMIN_STATE_CHANGED`. `deployArchitecture` requires `adminReplacements` and returns `treasuryOwners` + `adminRotation`. `captureBaseline` takes an optional block. `treasuryOwnerExposure` factored out of the exposure report; it scans `eth_getLogs` in 5,000-block chunks (provider range limits).
-- 2026-12-07: Rotation guard (01, 03 `key-rotation-guard.md`, 04 EC-49…EC-53). `ContingencyClientConfig.rotationGuard?: Address` and `Deployment.rotationGuard?: Address`: when set, the configuration checks `operator-rotation-guard` (guard slot equals it) and `operator-guard-code` (its runtime code hash equals the SDK's artifact) replace `operator-no-guard`, and post-execution `operator-still-bare` expects that guard. When unset, the deployment is V1 (SDK-enforced rotation) and `operator-no-guard` applies. New exports: `ROTATION_GUARD` (creation code, runtime code hash, deterministic address), `rotationGuardAbi`, `deployRotationGuard(deployer)`, `isUsedByGuard(client, guard, safe, owner)`. `deployArchitecture` takes `rotationGuard?: boolean` (default `true`) and returns `rotationGuard: Address | undefined` plus gas `rotationGuard` (deployment, 0 if it already existed) and `installGuard`. Gate 3b: successor in the guard's used registry → `KEY_REUSE` before signing (EC-52).
+- 2026-12-06: EIP-1193 provider and adapters (01, 03 `eip1193-provider.md`, 04 EC-36…EC-42): `SafeOneTimeKeyProvider`, `SafeOneTimeKeyClient.provider()`, `safeTransactionToCalls`, `executeSafeTransaction`, `rolesCallToFinancialCall`, `executeRolesCalls`; error code `UNSUPPORTED_TRANSACTION`.
+- 2026-12-06: Builder API (01 "build → submit → settle", 04 EC-36…EC-42). Replaces the EIP-1193 provider and the Safe / Zodiac adapters of the previous entry, which are removed with error code `UNSUPPORTED_TRANSACTION`. New: `TransactionPayload`, `BuiltOperation`, `RecoverOptions`, `RecoveryResult`; client methods `buildTransaction`, `buildBatch`, `buildRotation`, `settle`, `recover`; error codes `OPERATION_PENDING`, `RECOVERY_REQUIRED`, `UNKNOWN_TRANSACTION`. `SafeOneTimeKeyClientConfig.relayer` is optional (required by `execute*` and `executeAdminOperation`); `stateStore` is accepted as the name of `store`. `SafeOneTimeKeySDK` is exported as an alias of `SafeOneTimeKeyClient`.
+- 2026-12-06: Review of the builder API (01 rule 9, "Exposure monitoring", admin builder; 04 EC-43…EC-48). `SafeOneTimeKeyClientConfig.payloadVault` (**required**) and `exposureAlerts`; `PayloadVault`, `SealedPayload`, `AesGcmPayloadVault`. `OperationRecord.signature` and `execCalldata` are replaced by `sealedPayload`; `OperationRecord.recoveryAttempts`; `submitAttempts` is never reset. `KeyRecord.exposureAlert`. `StoreState.adminOperations: AdminOperationRecord[]`. `StatusReport`: per pending operation `signedAt` / `submitAttempts` / `recoveryAttempts`, `exposure`, `pendingAdminOperations`. `ExposureReport.pendingPayloads`. Alert code `EXPOSURE_DURATION`. Client methods `buildAdminTransaction`, `finalizeAdminTransaction`, `settleAdminTransaction`; `AdminTransactionRequest`. Redaction of payload-sized hex in log lines, alerts and `SafeOneTimeKeyError` messages and details. The `verifyConfiguration` function takes `atBlock` (state reads and the Roles log range end there), used to decide the baseline after a settled admin operation.
+- 2026-12-06: Treasury administrative operations (01, 04 EC-30…EC-35): `AdminCall`, `OwnerReplacement`, `AdminOperationRequest`, `PreparedAdminOperation`, `AdminExecutionResult`, `prepareTreasuryConfiguration`, `SafeOneTimeKeyClient.executeAdminOperation`; error codes `ADMIN_ROTATION_INVALID`, `ADMIN_STATE_CHANGED`. `deployArchitecture` requires `adminReplacements` and returns `treasuryOwners` + `adminRotation`. `captureBaseline` takes an optional block. `treasuryOwnerExposure` factored out of the exposure report; it scans `eth_getLogs` in 5,000-block chunks (provider range limits).
+- 2026-12-07: Rotation guard (01, 03 `key-rotation-guard.md`, 04 EC-49…EC-53). `SafeOneTimeKeyClientConfig.rotationGuard?: Address` and `Deployment.rotationGuard?: Address`: when set, the configuration checks `operator-rotation-guard` (guard slot equals it) and `operator-guard-code` (its runtime code hash equals the SDK's artifact) replace `operator-no-guard`, and post-execution `operator-still-bare` expects that guard. When unset, the deployment is V1 (SDK-enforced rotation) and `operator-no-guard` applies. New exports: `ROTATION_GUARD` (creation code, runtime code hash, deterministic address), `rotationGuardAbi`, `deployRotationGuard(deployer)`, `isUsedByGuard(client, guard, safe, owner)`. `deployArchitecture` takes `rotationGuard?: boolean` (default `true`) and returns `rotationGuard: Address | undefined` plus gas `rotationGuard` (deployment, 0 if it already existed) and `installGuard`. Gate 3b: successor in the guard's used registry → `KEY_REUSE` before signing (EC-52).
+- 2026-12-07: Renamed the SDK to Safe One-Time Key: package `@intentguard/safe-one-time-key-sdk`, client `SafeOneTimeKeyClient` (also exported as `SafeOneTimeKeySDK`), config `SafeOneTimeKeyClientConfig`, errors `SafeOneTimeKeyError` / `isSafeOneTimeKeyError`, default local state directory `.safe-one-time-key/`. `AesGcmPayloadVault.fromPassphrase` now derives its key with the domain string `safe-one-time-key-payload-vault|<salt>`: payloads sealed with a passphrase-derived vault before this change cannot be opened. Error codes and shapes are unchanged.
 
 ## What This File Covers
 The exact TypeScript types at every module boundary of `sdk/src`. `bigint` for on-chain integers, `` `0x${string}` `` (`Address`, `Hex`) for addresses/bytes. Persisted forms are in `05-database-schema.md`.
@@ -37,7 +38,7 @@ interface FinancialCall {
   data: Hex;        // calldata
 }
 
-interface ContingencyClientConfig {
+interface SafeOneTimeKeyClientConfig {
   chainId: number;                 // must equal the RPC's chain id
   rpcUrl?: string;                 // or publicClient
   publicClient?: PublicClient;
@@ -78,7 +79,7 @@ interface PayloadVault {
 /** AES-256-GCM with a 32-byte key from a secret manager or a KMS data key. `sealed` = base64(iv ‖ tag ‖ ciphertext). */
 class AesGcmPayloadVault implements PayloadVault {
   constructor(key: Hex | Uint8Array, id?: string);              // id default "aes-256-gcm"
-  static fromPassphrase(passphrase: string, salt: string): AesGcmPayloadVault;   // scrypt N = 2^15; development
+  static fromPassphrase(passphrase: string, salt: string): AesGcmPayloadVault;   // scrypt N = 2^15, domain "safe-one-time-key-payload-vault|<salt>"; development
 }
 ```
 
@@ -122,7 +123,7 @@ interface StateStore {
   read(): Promise<StoreState>;
   /** Atomic read-modify-write; the new state is durable when the promise resolves. */
   update<T>(mutator: (state: StoreState) => T): Promise<T>;
-  /** Exclusive cross-process lock for (chainId, operatorSafe). Throws ContingencyError('LOCKED'). */
+  /** Exclusive cross-process lock for (chainId, operatorSafe). Throws SafeOneTimeKeyError('LOCKED'). */
   lock(holder: string): Promise<() => Promise<void>>;
 }
 ```
@@ -318,11 +319,11 @@ interface Alert {
 }
 ```
 
-**Redaction (01 rule 9).** In every `Logger` call, in `Alert.message` / `Alert.details` and in `ContingencyError` messages and details, any run of 130 or more hex digits (with or without `0x`) is replaced by `[redacted N bytes]`. A signature is 65 bytes; a signed payload is longer. Addresses and hashes (≤ 64 digits) are kept. `Alert.adminActions` is not redacted.
+**Redaction (01 rule 9).** In every `Logger` call, in `Alert.message` / `Alert.details` and in `SafeOneTimeKeyError` messages and details, any run of 130 or more hex digits (with or without `0x`) is replaced by `[redacted N bytes]`. A signature is 65 bytes; a signed payload is longer. Addresses and hashes (≤ 64 digits) are kept. `Alert.adminActions` is not redacted.
 
 ```typescript
 
-class ContingencyError extends Error { code: ErrorCode; details?: Record<string, unknown>; }
+class SafeOneTimeKeyError extends Error { code: ErrorCode; details?: Record<string, unknown>; }
 type ErrorCode =
   | "HALTED" | "LOCKED" | "CHAIN_MISMATCH" | "CONFIG_INVALID" | "KEY_MISMATCH" | "POLICY_VIOLATION"
   | "SIMULATION_FAILED" | "HASH_MISMATCH" | "SIGNING_FAILED" | "SIGNATURE_INVALID" | "SUCCESSOR_UNAVAILABLE" | "KEY_REUSE"
@@ -341,8 +342,8 @@ After signatures exist, admin-operation errors (`SIGNATURE_INVALID`, `ADMIN_STAT
 ## Client methods (`sdk/src/client.ts`)
 
 ```typescript
-class ContingencyClient {                    // also exported as ContingencySDK
-  constructor(cfg: ContingencyClientConfig);
+class SafeOneTimeKeyClient {                    // also exported as SafeOneTimeKeySDK
+  constructor(cfg: SafeOneTimeKeyClientConfig);
   initialize(initialKey: KeyReference): Promise<ConfigurationReport>;
 
   // primary interface: build, the customer submits, settle
@@ -442,8 +443,8 @@ function signAdminOperation(prepared: PreparedAdminOperation, accounts: LocalAcc
 function executeAdminOperation(client: PublicClient, relayer: Relayer, prepared: PreparedAdminOperation, signatures: Hex[],
   opts?: { receiptTimeoutMs?: number }): Promise<AdminExecutionResult>;
 
-// ContingencyClient: same, under the client lock; re-captures the baseline at the inclusion block (01).
-class ContingencyClient { executeAdminOperation(prepared: PreparedAdminOperation, signatures: Hex[]): Promise<AdminExecutionResult>; }
+// SafeOneTimeKeyClient: same, under the client lock; re-captures the baseline at the inclusion block (01).
+class SafeOneTimeKeyClient { executeAdminOperation(prepared: PreparedAdminOperation, signatures: Hex[]): Promise<AdminExecutionResult>; }
 
 /** Exposure of Treasury owners (shared by prepareAdminOperation and the exposure report). */
 function treasuryOwnerExposure(client: PublicClient, treasury: Address, owners: Address[], fromBlock: bigint, toBlock: bigint):

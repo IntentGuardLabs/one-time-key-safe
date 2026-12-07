@@ -6,7 +6,7 @@
 import { keccak256, parseUnits, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CANONICAL_CONTRACTS, isContingencyError, type ArchitectureDeployment, type ContingencyClient, type ExecutionResult } from "../../src/index.js";
+import { CANONICAL_CONTRACTS, isSafeOneTimeKeyError, type ArchitectureDeployment, type SafeOneTimeKeyClient, type ExecutionResult } from "../../src/index.js";
 import { A_WSTETH, aave, APPROVAL_CAP, balanceOf, FORK_BLOCK, POOL, poolAbi, WETH, WSTETH } from "../../examples/lib/aave.js";
 import { setupForkAave } from "../../examples/lib/fork.js";
 import type { Anvil } from "../helpers/anvil.js";
@@ -16,7 +16,7 @@ const enabled = process.env.FORK_TESTS === "1";
 describe.skipIf(!enabled)("mainnet fork: Aave V3 wstETH through the SDK", () => {
   let anvil: Anvil;
   let arch: ArchitectureDeployment;
-  let client: ContingencyClient;
+  let client: SafeOneTimeKeyClient;
   const results: ExecutionResult[] = [];
 
   beforeAll(async () => {
@@ -72,7 +72,7 @@ describe.skipIf(!enabled)("mainnet fork: Aave V3 wstETH through the SDK", () => 
       aave.approve(1n, attacker), // wrong spender
     ]) {
       const err = await client.execute(call).catch((e) => e);
-      expect(isContingencyError(err, "POLICY_VIOLATION")).toBe(true);
+      expect(isSafeOneTimeKeyError(err, "POLICY_VIOLATION")).toBe(true);
     }
   }, 300_000);
 

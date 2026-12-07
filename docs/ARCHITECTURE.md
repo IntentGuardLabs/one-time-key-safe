@@ -109,7 +109,7 @@ The builder records the operation (payload sealed), refuses a second pending adm
 
 ```
 sdk/src/
-  client.ts      ContingencyClient: gates, signing, submission, settlement, recovery, finality, alerts
+  client.ts      SafeOneTimeKeyClient: gates, signing, submission, settlement, recovery, finality, alerts
   safe.ts        MultiSend encoding, Safe tx building, EIP-712 hash, simulateAndRevert via SimulateTxAccessor
   roles.ts       Roles call encoding, policy pre-check (eth_call as the Operator Safe), membership slot, revocation actions
   verify.ts      configuration checks (26 with the guard, 25 without), baseline, post-execution verification
@@ -134,9 +134,9 @@ sdk/src/
 ### Public API
 
 ```ts
-const sdk = new ContingencySDK({ chainId, rpcUrl | publicClient, treasurySafe, operatorSafe, zodiacRoles, roleKey,
+const sdk = new SafeOneTimeKeySDK({ chainId, rpcUrl | publicClient, treasurySafe, operatorSafe, zodiacRoles, roleKey,
                                 rotationGuard,                                    // from deployArchitecture; omit only for V1
-                                keyManager, stateStore, payloadVault, relayer?,   // ContingencySDK = ContingencyClient
+                                keyManager, stateStore, payloadVault, relayer?,   // SafeOneTimeKeySDK = SafeOneTimeKeyClient
                                 exposureAlerts?: { warningAfterMs, criticalAfterMs },
                                 finality?: { confirmations }, receiptTimeoutMs?, onAlert?, logger? });
 await sdk.initialize(initialKey);

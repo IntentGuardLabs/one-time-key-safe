@@ -9,16 +9,16 @@ import { createWalletClient, encodeFunctionData, http, type Address, type Hex, t
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  ContingencySDK,
-  isContingencyError,
+  SafeOneTimeKeySDK,
+  isSafeOneTimeKeyError,
   prepareAdminOperation,
   readSafeState,
   signAdminOperation,
   type AdminCall,
   type AdminTransactionRequest,
-  type ContingencyClient,
-  type ContingencyClientConfig,
-  type ContingencyError,
+  type SafeOneTimeKeyClient,
+  type SafeOneTimeKeyClientConfig,
+  type SafeOneTimeKeyError,
   type ErrorCode,
   type TransactionPayload,
 } from "../src/index.js";
@@ -29,9 +29,9 @@ const SUBMITTER: Hex = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e87
 let f: Fixture;
 let submitter: ReturnType<typeof createWalletClient>;
 
-function customer(overrides: Partial<ContingencyClientConfig> = {}): ContingencyClient {
+function customer(overrides: Partial<SafeOneTimeKeyClientConfig> = {}): SafeOneTimeKeyClient {
   const { relayer: _relayer, store, ...rest } = f.config;
-  return new ContingencySDK({ ...rest, stateStore: store!, ...overrides });
+  return new SafeOneTimeKeySDK({ ...rest, stateStore: store!, ...overrides });
 }
 const fresh = (n: number) => Array.from({ length: n }, () => privateKeyToAccount(generatePrivateKey()));
 const request = (calls: AdminCall[], signers: LocalAccount[], next: LocalAccount[]): AdminTransactionRequest => ({
@@ -50,8 +50,8 @@ async function rejects(p: Promise<unknown>, code: ErrorCode) {
     () => undefined,
     (x: unknown) => x,
   );
-  expect(isContingencyError(e, code), `expected ${code}, got ${String(e)}`).toBe(true);
-  return e as ContingencyError;
+  expect(isSafeOneTimeKeyError(e, code), `expected ${code}, got ${String(e)}`).toBe(true);
+  return e as SafeOneTimeKeyError;
 }
 
 beforeAll(async () => {

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAddress, parseUnits, type Hex } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isContingencyError } from "../src/index.js";
+import { isSafeOneTimeKeyError } from "../src/index.js";
 import { safeAbi as abi } from "../src/abi.js";
 import { localFixture, type Fixture } from "./helpers/fixture.js";
 
@@ -80,7 +80,7 @@ describe("lifecycle (local Anvil, canonical bytecode)", () => {
   it("rejects policy violations before generating or signing anything", async () => {
     const before = await f.store.read();
     const err = await f.client.execute(f.transfer(f.attacker, 1n)).catch((e) => e);
-    expect(isContingencyError(err, "POLICY_VIOLATION")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "POLICY_VIOLATION")).toBe(true);
     expect(err.details.reason).toMatchObject({ kind: "policy", status: "ParameterNotAllowed" });
     const err2 = await f.client.execute(f.approve(f.vault, 2n ** 255n)).catch((e) => e);
     expect(err2.details.reason).toMatchObject({ status: "ParameterGreaterThanAllowed" });
@@ -103,7 +103,7 @@ describe("lifecycle (local Anvil, canonical bytecode)", () => {
     const sim = await f.client.simulate(f.transfer(f.counterparty, 100n));
     expect(sim).toMatchObject({ ok: false, failedCallIndex: 0 });
     const err = await f.client.execute(f.transfer(f.counterparty, 100n)).catch((e) => e);
-    expect(isContingencyError(err, "SIMULATION_FAILED"), String(err?.code) + " " + String(err?.message) + " " + JSON.stringify(err?.details, (_, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "SIMULATION_FAILED"), String(err?.code) + " " + String(err?.message) + " " + JSON.stringify(err?.details, (_, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(true);
     const st = await f.store.read();
     const abandoned = st.operations.at(-1)!;
     expect(abandoned.status).toBe("ABANDONED");

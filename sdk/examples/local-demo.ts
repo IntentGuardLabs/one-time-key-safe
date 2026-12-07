@@ -16,14 +16,14 @@ import {
   AesGcmPayloadVault,
   buildBatchTransaction,
   c,
-  ContingencyClient,
+  SafeOneTimeKeyClient,
   deployArchitecture,
   encodeRolesCall,
   readSafeState,
   safeTxHash,
   toEthereumSignature,
   FileStateStore,
-  isContingencyError,
+  isSafeOneTimeKeyError,
   LocalDevKeyManager,
   LocalRelayer,
   type FinancialCall,
@@ -54,7 +54,7 @@ async function main() {
   console.log(`   chain ${anvil.chainId} at ${anvil.rpcUrl}; token ${token}`);
 
   step("2. Deploy Treasury Safe, Zodiac Roles, Operator Safe; bootstrap the first ephemeral key");
-  const dir = mkdtempSync(join(tmpdir(), "contingency-demo-"));
+  const dir = mkdtempSync(join(tmpdir(), "safe-one-time-key-demo-"));
   const keyManager = new LocalDevKeyManager({ dir: join(dir, "keys"), passphrase: "demo-passphrase" });
   const admins = [0, 1, 2].map(() => privateKeyToAccount(generatePrivateKey()));
   const freshAdmins = [0, 1].map(() => privateKeyToAccount(generatePrivateKey()));
@@ -98,7 +98,7 @@ async function main() {
       return base.submit(req);
     },
   };
-  const client = new ContingencyClient({
+  const client = new SafeOneTimeKeyClient({
     chainId: anvil.chainId,
     publicClient: pc,
     treasurySafe: arch.treasurySafe,
@@ -130,7 +130,7 @@ async function main() {
     ["pay more than the limit", pay(limit + 1n)],
   ] as const) {
     const err = await client.execute(call).catch((e) => e);
-    console.log(`   ${label}: ${isContingencyError(err, "POLICY_VIOLATION") ? `POLICY_VIOLATION (${(err.details?.reason as { status?: string }).status})` : err}`);
+    console.log(`   ${label}: ${isSafeOneTimeKeyError(err, "POLICY_VIOLATION") ? `POLICY_VIOLATION (${(err.details?.reason as { status?: string }).status})` : err}`);
   }
 
   step("6. Mandatory rotation (KeyRotationGuard, on chain): the active key signs a payment OUTSIDE the SDK, without rotating");

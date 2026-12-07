@@ -12,8 +12,8 @@
  *                          fresh random keys, printed once
  *   NO_ROTATION_GUARD=1    deploy without KeyRotationGuard (V1: rotation enforced by the SDK only; not recommended)
  *   ALLOW_EXPOSED_REMAINING_OWNERS=1  existing Treasury only: accept non-replaced owners that show exposure (04 EC-31)
- *   KEYSTORE_DIR, KEYSTORE_PASSPHRASE  LocalDevKeyManager location/passphrase (defaults: ./.contingency/keys, "dev-passphrase")
- *   STATE_DIR              FileStateStore location (default ./.contingency/state)
+ *   KEYSTORE_DIR, KEYSTORE_PASSPHRASE  LocalDevKeyManager location/passphrase (defaults: ./.safe-one-time-key/keys, "dev-passphrase")
+ *   STATE_DIR              FileStateStore location (default ./.safe-one-time-key/state)
  *
  * DEVELOPMENT ONLY: admin private keys in environment variables are acceptable for a local chain or a fork. For a real
  * Treasury, use `prepareTreasuryConfiguration` and let the admins sign `safeTxHash` on their own devices, then
@@ -43,7 +43,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   AesGcmPayloadVault,
   CANONICAL_CONTRACTS,
-  ContingencyClient,
+  SafeOneTimeKeyClient,
   deployArchitecture,
   FileStateStore,
   LocalDevKeyManager,
@@ -120,7 +120,7 @@ async function main() {
   }
 
   const policy = (await import(pathToFileURL(resolve(values.policy)).href)) as PolicyModule;
-  const keyDir = process.env.KEYSTORE_DIR ?? ".contingency/keys";
+  const keyDir = process.env.KEYSTORE_DIR ?? ".safe-one-time-key/keys";
   const keyManager = new LocalDevKeyManager({ dir: keyDir, passphrase: process.env.KEYSTORE_PASSPHRASE ?? "dev-passphrase" });
   const roleKey = stringToHex(values.role, { size: 32 });
 
@@ -147,9 +147,9 @@ async function main() {
   }
 
   // initialize the SDK state for this Operator Safe (no relayer needed for initialization)
-  const stateDir = process.env.STATE_DIR ?? ".contingency/state";
+  const stateDir = process.env.STATE_DIR ?? ".safe-one-time-key/state";
   const noRelayer: Relayer = { id: "none", submit: () => Promise.reject(new Error("not used during deployment")) };
-  const client = new ContingencyClient({
+  const client = new SafeOneTimeKeyClient({
     chainId,
     publicClient: pc,
     treasurySafe: arch.treasurySafe,

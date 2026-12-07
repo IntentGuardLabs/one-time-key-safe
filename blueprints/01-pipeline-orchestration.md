@@ -1,4 +1,4 @@
-# 01 — System Orchestration (Contingency SDK)
+# 01 — System Orchestration (Safe One-Time Key SDK)
 
 ## Changelog
 - 2026-12-05: Initial version: operation lifecycle, key state machine, operation state machine, concurrency, finality.
@@ -35,7 +35,7 @@ The SDK builds, signs and verifies; it does not need to broadcast. The customer 
 ```mermaid
 sequenceDiagram
     participant App
-    participant SDK as ContingencyClient
+    participant SDK as SafeOneTimeKeyClient
     participant Store as StateStore
     participant KM as KeyManager
     participant Chain as RPC
@@ -177,7 +177,7 @@ Builder sequence:
 ```mermaid
 sequenceDiagram
     participant Admin as Administrators
-    participant SDK as ContingencyClient
+    participant SDK as SafeOneTimeKeyClient
     participant Store as StateStore
     participant Chain as RPC
     participant Sub as Customer signer / relayer
@@ -241,6 +241,6 @@ Rules:
 3. **Owner management is reserved to the planner.** Calls may not add, remove or swap owners or change the threshold; the planner's `prev` pointers assume the list it read.
 4. **The Treasury address, threshold, modules, Roles configuration and positions are untouched** by the rotation part. The post-state check compares owners (order included), threshold and nonce.
 5. **Idempotent.** Stateless functions: the SDK persists nothing; `executeAdminOperation` can be re-run with the same inputs: it re-broadcasts identical bytes while the nonce is unconsumed, and verifies-and-returns once the hash has executed (EC-34, EC-35). Builder: `finalizeAdminTransaction` with the same signatures returns the same payload; `settleAdminTransaction` of a settled hash returns its result. The persisted record is what lets the builder refuse a second pending admin payload (EC-47), attribute a hash, and watch the signers' exposure.
-6. **Operator baseline.** Once an admin operation is verified (`settleAdminTransaction`, or `ContingencyClient.executeAdminOperation`), the client re-captures the configuration baseline at the inclusion block, because the change is known and verified, so it is not drift. It does not when the configuration already drifted before the inclusion block, another transaction changed the Roles configuration in that block, or the hash had already executed. The admin methods run even while the client is halted, because revocation is an admin operation. Admin operations executed with other tooling are drift for the client (EC-8) until `acceptConfiguration()`.
+6. **Operator baseline.** Once an admin operation is verified (`settleAdminTransaction`, or `SafeOneTimeKeyClient.executeAdminOperation`), the client re-captures the configuration baseline at the inclusion block, because the change is known and verified, so it is not drift. It does not when the configuration already drifted before the inclusion block, another transaction changed the Roles configuration in that block, or the hash had already executed. The admin methods run even while the client is halted, because revocation is an admin operation. Admin operations executed with other tooling are drift for the client (EC-8) until `acceptConfiguration()`.
 7. **Old owner keys.** After execution the replaced keys have no authority over the Treasury; destroying them is the administrators' procedure (the SDK cannot reach them).
 8. **One pending admin payload.** While an admin operation is `SIGNED` or `SUBMITTED` at the current Treasury nonce, a new `buildAdminTransaction` is refused with `OPERATION_PENDING`, except a rotation-only cancel (`calls: []`) that replaces every signer of the pending one (EC-34 supersede). Its execution makes the pending one `SUPERSEDED`.

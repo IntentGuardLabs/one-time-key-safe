@@ -27,7 +27,7 @@ import {
 } from "viem";
 import { safeAbi } from "./abi.js";
 import { SENTINEL } from "./canonical.js";
-import { ContingencyError } from "./errors.js";
+import { SafeOneTimeKeyError } from "./errors.js";
 import { safeSigners, treasuryOwnerExposure } from "./exposure.js";
 import { planRole, type Permission } from "./policy.js";
 import {
@@ -100,9 +100,9 @@ function innerCalls(treasury: Address, calls: readonly AdminCall[], owners: read
 }
 
 export async function prepareAdminOperation(client: PublicClient, req: AdminOperationRequest): Promise<PreparedAdminOperation> {
-  const invalid = (message: string, details?: Record<string, unknown>) => new ContingencyError("ADMIN_ROTATION_INVALID", message, details);
+  const invalid = (message: string, details?: Record<string, unknown>) => new SafeOneTimeKeyError("ADMIN_ROTATION_INVALID", message, details);
   const chainId = await client.getChainId();
-  if (chainId !== req.chainId) throw new ContingencyError("CHAIN_MISMATCH", `rpc chain ${chainId}, request chain ${req.chainId}`);
+  if (chainId !== req.chainId) throw new SafeOneTimeKeyError("CHAIN_MISMATCH", `rpc chain ${chainId}, request chain ${req.chainId}`);
   const treasury = getAddress(req.treasurySafe);
   const head = await client.getBlockNumber({ cacheTime: 0 });
   const state = await readSafeState(client, treasury, head);
@@ -157,11 +157,11 @@ export async function prepareAdminOperation(client: PublicClient, req: AdminOper
   const safeTx = buildBatchTransaction(plan.inner, state.nonce);
   const sim = await simulateSafeTransaction(client, treasury, safeTx);
   if (!sim.success) {
-    throw new ContingencyError("SIMULATION_FAILED", "the administrative batch would revert (nothing to sign)", { returnData: sim.returnData });
+    throw new SafeOneTimeKeyError("SIMULATION_FAILED", "the administrative batch would revert (nothing to sign)", { returnData: sim.returnData });
   }
   const hash = safeTxHash(chainId, treasury, safeTx);
   const onchain = await onchainSafeTxHash(client, treasury, safeTx);
-  if (onchain !== hash) throw new ContingencyError("HASH_MISMATCH", `local ${hash}, Treasury ${onchain}`);
+  if (onchain !== hash) throw new SafeOneTimeKeyError("HASH_MISMATCH", `local ${hash}, Treasury ${onchain}`);
 
   return {
     chainId,
@@ -213,8 +213,8 @@ export function adminFailure(
   signers: readonly Address[],
   currentOwners: readonly Address[],
   extra: Record<string, unknown> = {},
-): ContingencyError {
-  return new ContingencyError(code, message, { ...extra, exposedAuthorized: signers.filter((x) => currentOwners.includes(x)), safeTxHash: prepared.safeTxHash });
+): SafeOneTimeKeyError {
+  return new SafeOneTimeKeyError(code, message, { ...extra, exposedAuthorized: signers.filter((x) => currentOwners.includes(x)), safeTxHash: prepared.safeTxHash });
 }
 
 /**
@@ -222,17 +222,17 @@ export function adminFailure(
  * and every declared signer must be replaced by it (04 EC-30). Returns the rebuilt Safe transaction.
  */
 export function checkPreparedAdminOperation(prepared: PreparedAdminOperation, chainId: number): SafeTransaction {
-  if (chainId !== prepared.chainId) throw new ContingencyError("CHAIN_MISMATCH", `rpc chain ${chainId}, prepared for ${prepared.chainId}`);
+  if (chainId !== prepared.chainId) throw new SafeOneTimeKeyError("CHAIN_MISMATCH", `rpc chain ${chainId}, prepared for ${prepared.chainId}`);
   const treasury = getAddress(prepared.treasurySafe);
   const plan = innerCalls(treasury, prepared.calls, prepared.ownersBefore, prepared.replacements);
   const expectedTx = buildBatchTransaction(plan.inner, prepared.safeTx.nonce);
   if (expectedTx.data !== prepared.safeTx.data || safeTxHash(chainId, treasury, expectedTx) !== prepared.safeTxHash) {
-    throw new ContingencyError("HASH_MISMATCH", "prepared operation does not match its calls and replacements");
+    throw new SafeOneTimeKeyError("HASH_MISMATCH", "prepared operation does not match its calls and replacements");
   }
-  if (!sameList(plan.ownersAfter, prepared.ownersAfter)) throw new ContingencyError("HASH_MISMATCH", "prepared ownersAfter is inconsistent");
+  if (!sameList(plan.ownersAfter, prepared.ownersAfter)) throw new SafeOneTimeKeyError("HASH_MISMATCH", "prepared ownersAfter is inconsistent");
   const replaced = new Set(plan.ordered.map((r) => r.oldOwner));
   const unrotated = prepared.signers.filter((x) => !replaced.has(getAddress(x)));
-  if (unrotated.length) throw new ContingencyError("ADMIN_ROTATION_INVALID", "every signer must be replaced in the same transaction", { unrotated });
+  if (unrotated.length) throw new SafeOneTimeKeyError("ADMIN_ROTATION_INVALID", "every signer must be replaced in the same transaction", { unrotated });
   return expectedTx;
 }
 
@@ -324,7 +324,7 @@ export async function verifiedAdminResult(
   const checks = await verifyAdminExecution(client, prepared, receipt);
   const failed = checks.filter((c) => !c.ok);
   if (failed.length) {
-    throw new ContingencyError("VERIFICATION_FAILED", "administrative operation did not have the planned effect", { failed, txHash: receipt.transactionHash });
+    throw new SafeOneTimeKeyError("VERIFICATION_FAILED", "administrative operation did not have the planned effect", { failed, txHash: receipt.transactionHash });
   }
   return {
     txHash: receipt.transactionHash,

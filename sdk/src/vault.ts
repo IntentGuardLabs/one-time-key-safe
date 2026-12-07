@@ -22,7 +22,7 @@ export class AesGcmPayloadVault implements PayloadVault {
   /** Development: key derived from a passphrase (scrypt, N = 2^15). */
   static fromPassphrase(passphrase: string, salt: string, id?: string): AesGcmPayloadVault {
     if (!passphrase) throw new Error("passphrase required");
-    return new AesGcmPayloadVault(scryptSync(passphrase, `contingency-payload-vault|${salt}`, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }), id);
+    return new AesGcmPayloadVault(scryptSync(passphrase, `safe-one-time-key-payload-vault|${salt}`, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }), id);
   }
 
   async seal(plaintext: Hex, aad: string): Promise<SealedPayload> {

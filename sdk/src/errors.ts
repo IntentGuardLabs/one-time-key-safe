@@ -24,7 +24,7 @@ export type ErrorCode =
   | "RECOVERY_REQUIRED"
   | "UNKNOWN_TRANSACTION";
 
-export class ContingencyError extends Error {
+export class SafeOneTimeKeyError extends Error {
   readonly details?: Record<string, unknown>;
 
   /** Message and details are redacted: a signed payload never travels in an error (blueprints/01 rule 9, 04 EC-45). */
@@ -34,11 +34,11 @@ export class ContingencyError extends Error {
     details?: Record<string, unknown>,
   ) {
     super(`[${code}] ${redact(message)}`);
-    this.name = "ContingencyError";
+    this.name = "SafeOneTimeKeyError";
     if (details !== undefined) this.details = redactDeep(details);
   }
 }
 
-export function isContingencyError(e: unknown, code?: ErrorCode): e is ContingencyError {
-  return e instanceof ContingencyError && (code === undefined || e.code === code);
+export function isSafeOneTimeKeyError(e: unknown, code?: ErrorCode): e is SafeOneTimeKeyError {
+  return e instanceof SafeOneTimeKeyError && (code === undefined || e.code === code);
 }

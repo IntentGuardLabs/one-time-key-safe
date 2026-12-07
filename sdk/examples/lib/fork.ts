@@ -1,6 +1,6 @@
 /**
  * Mainnet-fork environment: Anvil forked at FORK_BLOCK, the full architecture deployed against the canonical
- * mainnet contracts, a Treasury holding 100 wstETH, and an initialized ContingencyClient.
+ * mainnet contracts, a Treasury holding 100 wstETH, and an initialized SafeOneTimeKeyClient.
  * Shared by examples/fork-aave-demo.ts, scripts/bench.ts (BENCH_FORK=1) and test/fork/aave.fork.test.ts.
  */
 import { mkdtempSync } from "node:fs";
@@ -10,13 +10,13 @@ import { parseUnits, stringToHex, type Hex, type LocalAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   AesGcmPayloadVault,
-  ContingencyClient,
+  SafeOneTimeKeyClient,
   deployArchitecture,
   FileStateStore,
   LocalDevKeyManager,
   LocalRelayer,
   type ArchitectureDeployment,
-  type ContingencyClientConfig,
+  type SafeOneTimeKeyClientConfig,
 } from "../../src/index.js";
 import { mainnetRpcUrl } from "../../scripts/env.js";
 import { DEV_KEYS, startAnvil, wallet, type Anvil } from "../../test/helpers/anvil.js";
@@ -27,8 +27,8 @@ export const AAVE_ROLE_KEY: Hex = stringToHex("aave-operator", { size: 32 });
 export interface ForkEnv {
   anvil: Anvil;
   arch: ArchitectureDeployment;
-  client: ContingencyClient;
-  config: ContingencyClientConfig;
+  client: SafeOneTimeKeyClient;
+  config: SafeOneTimeKeyClientConfig;
   admins: LocalAccount[];
   deployer: ReturnType<typeof wallet>;
   stateDir: string;
@@ -40,7 +40,7 @@ export async function setupForkAave(
   const anvil = await startAnvil({ forkUrl: opts.rpcUrl ?? mainnetRpcUrl(), forkBlock: FORK_BLOCK });
   const pc = anvil.publicClient;
   const deployer = wallet(anvil, DEV_KEYS[0]);
-  const stateDir = mkdtempSync(join(tmpdir(), "contingency-fork-"));
+  const stateDir = mkdtempSync(join(tmpdir(), "safe-one-time-key-fork-"));
   const keyManager = new LocalDevKeyManager({
     dir: opts.keyDir ?? join(stateDir, "keys"),
     passphrase: opts.passphrase ?? "fork-demo-passphrase",
@@ -63,7 +63,7 @@ export async function setupForkAave(
   });
   admins.splice(0, 2, ...replacements); // `admins` = current Treasury owners' keys
   await dealErc20(pc, anvil.testClient, WSTETH, arch.treasurySafe, parseUnits("100", 18));
-  const config: ContingencyClientConfig = {
+  const config: SafeOneTimeKeyClientConfig = {
     chainId: anvil.chainId,
     publicClient: pc,
     treasurySafe: arch.treasurySafe,
@@ -77,7 +77,7 @@ export async function setupForkAave(
     payloadVault: new AesGcmPayloadVault(generatePrivateKey()),
     finality: { confirmations: 1 },
   };
-  const client = new ContingencyClient(config);
+  const client = new SafeOneTimeKeyClient(config);
   await client.initialize(arch.initialKey);
   return { anvil, arch, client, config, admins, deployer, stateDir };
 }

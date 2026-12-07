@@ -195,7 +195,7 @@ export interface StateStore {
   read(): Promise<StoreState>;
   /** Atomic read-modify-write; the new state is durable when the promise resolves. */
   update<T>(mutator: (state: StoreState) => T): Promise<T>;
-  /** Exclusive cross-process lock. Throws ContingencyError("LOCKED"). Returns the release function. */
+  /** Exclusive cross-process lock. Throws SafeOneTimeKeyError("LOCKED"). Returns the release function. */
   lock(holder: string): Promise<() => Promise<void>>;
 }
 
@@ -422,7 +422,7 @@ export interface Logger {
   error(message: string, fields?: Record<string, unknown>): void;
 }
 
-export interface ContingencyClientConfig {
+export interface SafeOneTimeKeyClientConfig {
   chainId: number;
   rpcUrl?: string;
   publicClient?: PublicClient;

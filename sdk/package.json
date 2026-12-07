@@ -1,5 +1,5 @@
 {
-  "name": "@intentguard/contingency-sdk",
+  "name": "@intentguard/safe-one-time-key-sdk",
   "version": "0.1.0-alpha",
   "private": true,
   "description": "Ephemeral operator keys for Safe + Zodiac Roles V2: rotate the operational signing key after every transaction.",

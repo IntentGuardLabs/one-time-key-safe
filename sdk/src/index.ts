@@ -1,5 +1,5 @@
-export { ContingencyClient, ContingencyClient as ContingencySDK } from "./client.js";
-export { ContingencyError, isContingencyError, type ErrorCode } from "./errors.js";
+export { SafeOneTimeKeyClient, SafeOneTimeKeyClient as SafeOneTimeKeySDK } from "./client.js";
+export { SafeOneTimeKeyError, isSafeOneTimeKeyError, type ErrorCode } from "./errors.js";
 export * from "./types.js";
 export * from "./canonical.js";
 export { LocalDevKeyManager, type LocalDevKeyManagerOptions } from "./keys/local.js";

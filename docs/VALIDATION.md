@@ -166,7 +166,7 @@ Questions raised before publication. They were review questions, not confirmed v
 | Keep one pending operation; keep `recover({ cancel: true })` | unchanged (01 "Concurrency", EC-36) | `integrations.test.ts`; `custody.test.ts` (cancel pending until settled) |
 | Allow recovery; persist attempt counters and exposure duration; escalate alerts instead of blocking | `submitAttempts` never reset, `recoveryAttempts`; rotation-only recovery has no attempt limit (EC-44); `EXPOSURE_DURATION` warning / critical (01 "Exposure monitoring", EC-43) | `custody.test.ts` |
 | Administrative operations through the same interface | `buildAdminTransaction` → `finalizeAdminTransaction` → customer submits → `settleAdminTransaction` (01, EC-47/48) | `admin-builder.test.ts`, `pnpm example:submit` |
-| Signed payloads never in logs | redaction in the logger wrapper, alerts, halt reasons, `ContingencyError` (EC-45) | `custody.test.ts` "EC-45" |
+| Signed payloads never in logs | redaction in the logger wrapper, alerts, halt reasons, `SafeOneTimeKeyError` (EC-45) | `custody.test.ts` "EC-45" |
 | Pending payloads encrypted at rest | `PayloadVault` (required), `AesGcmPayloadVault`, AAD per record (05 "Sealed payloads") | `custody.test.ts` |
 | Unsubmitted payloads trigger exposure alerts | escalation measures from the first signature, submitted or not | `custody.test.ts` "EC-43" |
 | Cancellation verified on chain before it is complete | the original stays pending until the rotation-only transaction is settled (01 rule 9) | `custody.test.ts`, `admin-builder.test.ts` "EC-47" |

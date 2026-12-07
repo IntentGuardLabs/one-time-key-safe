@@ -8,7 +8,7 @@
  */
 import { parseUnits, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { isContingencyError } from "../src/index.js";
+import { isSafeOneTimeKeyError } from "../src/index.js";
 import { A_WSTETH, aave, balanceOf, FORK_BLOCK, POOL, poolAbi, WETH, WSTETH } from "./lib/aave.js";
 import { setupForkAave } from "./lib/fork.js";
 
@@ -50,7 +50,7 @@ async function main() {
     ["approve 101 wstETH (cap 100)", aave.approve(parseUnits("101", 18))],
   ] as const) {
     const err = await client.execute(call).catch((e) => e);
-    console.log(`   ${label}: ${isContingencyError(err, "POLICY_VIOLATION") ? `POLICY_VIOLATION (${(err.details?.reason as { status?: string }).status})` : err}`);
+    console.log(`   ${label}: ${isSafeOneTimeKeyError(err, "POLICY_VIOLATION") ? `POLICY_VIOLATION (${(err.details?.reason as { status?: string }).status})` : err}`);
   }
 
   await anvil.testClient.mine({ blocks: 1 });

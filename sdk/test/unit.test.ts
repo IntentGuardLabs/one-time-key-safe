@@ -8,7 +8,7 @@ import {
   encodeDer,
   encodeMultiSend,
   FileStateStore,
-  isContingencyError,
+  isSafeOneTimeKeyError,
   KEY_TRANSITIONS,
   LocalDevKeyManager,
   MockHsm,
@@ -128,14 +128,14 @@ describe("FileStateStore", () => {
   it("refuses a state file from another scope", async () => {
     const dir = mkdtempSync(join(tmpdir(), "state-"));
     await new FileStateStore(dir, scope).update(() => undefined);
-    await expect(new FileStateStore(dir, { ...scope, chainId: 1 }).read()).rejects.toSatisfy((e) => isContingencyError(e, "CONFIG_INVALID"));
+    await expect(new FileStateStore(dir, { ...scope, chainId: 1 }).read()).rejects.toSatisfy((e) => isSafeOneTimeKeyError(e, "CONFIG_INVALID"));
   });
 
   it("exclusive lock; stale locks from dead processes are broken", async () => {
     const dir = mkdtempSync(join(tmpdir(), "state-"));
     const a = new FileStateStore(dir, scope);
     const release = await a.lock("a");
-    await expect(new FileStateStore(dir, scope).lock("b")).rejects.toSatisfy((e) => isContingencyError(e, "LOCKED"));
+    await expect(new FileStateStore(dir, scope).lock("b")).rejects.toSatisfy((e) => isSafeOneTimeKeyError(e, "LOCKED"));
     await release();
     await (await a.lock("c"))();
     // a lock left behind by a process that no longer exists

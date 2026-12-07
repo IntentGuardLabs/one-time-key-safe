@@ -1,4 +1,4 @@
-# 04 — Edge Cases (Contingency SDK)
+# 04 — Edge Cases (Safe One-Time Key SDK)
 
 ## Changelog
 - 2026-12-05: Initial version, from the Foundry validation suite (`foundry/test/*`) and the lifecycle in 01.
@@ -105,7 +105,7 @@ From the moment a build returns, the signed payload is in the customer's hands. 
 |---|---|---|---|---|
 | EC-43 | A key stays exposed and authorized: payload built and not submitted, submitted and not mined, recovery not run or not submitted; or admin signers still owners after their payload is pending or superseded without replacing them | Exposure duration (operator: now − `firstSignatureAt` of the active key while `SIGNATURE_CREATED` / `SUBMITTED` / `EXPOSED_AUTHORIZED`; admin: now − `signedAt` while any recorded signer is still an owner) checked at every call and by `getStatus()` | `EXPOSURE_DURATION` warning past `warningAfterMs`, critical past `criticalAfterMs` (operator: with revocation admin actions); each level once per key / admin operation, persisted before `onAlert`. Never halts, never refuses `recover()` | Warning → critical alert |
 | EC-44 | A rotation-only recovery payload is mined and reverts (the customer submitted it with too little gas) | `settle`: receipt `reverted` for the recovery operation | `EXECUTION_FAILED`; `recover()` hands back the same rotation-only bytes (no new signature; a rotation has no financial effect to repeat). Before: refused after 3 attempts, which left recovery stuck | Error + alert |
-| EC-45 | A relayer, wallet or RPC error message quotes the payload (viem / ethers include request data) | — | Redacted before it reaches a log line, an alert, a halt reason or a `ContingencyError`: any hex run ≥ 130 digits becomes `[redacted N bytes]` | None |
+| EC-45 | A relayer, wallet or RPC error message quotes the payload (viem / ethers include request data) | — | Redacted before it reaches a log line, an alert, a halt reason or a `SafeOneTimeKeyError`: any hex run ≥ 130 digits becomes `[redacted N bytes]` | None |
 | EC-46 | The sealed payload cannot be opened (vault key unavailable or rotated, blob tampered with) | `PayloadVault.open` throws | `settle` attributes by the receipt's `ExecutionSuccess(safeTxHash)` instead of the input. `recover()` cannot hand back identical bytes: it signs a rotation-only transaction at the same nonce with the already exposed key. `build*` / `execute*` of an operation whose payload cannot be opened: the error is thrown, the operation stays `SIGNED`, `recover()` resolves it. Error logged | Error log |
 
 ## Administrative builder (01 "Treasury administrative operations", builder)

@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { getAddress } from "viem";
 import { writeFileDurable } from "../durable.js";
-import { ContingencyError } from "../errors.js";
+import { SafeOneTimeKeyError } from "../errors.js";
 import type { KeyContext, StateStore, StoreState } from "../types.js";
 
 const BIGINT_PREFIX = "n:";
@@ -54,7 +54,7 @@ export class FileStateStore implements StateStore {
       throw e;
     }
     if (state.scope.chainId !== this.scope.chainId || getAddress(state.scope.operatorSafe) !== getAddress(this.scope.operatorSafe)) {
-      throw new ContingencyError("CONFIG_INVALID", `state file ${this.file} belongs to another scope`, { scope: state.scope });
+      throw new SafeOneTimeKeyError("CONFIG_INVALID", `state file ${this.file} belongs to another scope`, { scope: state.scope });
     }
     return state;
   }
@@ -92,10 +92,10 @@ export class FileStateStore implements StateStore {
           await unlink(this.lockFile).catch(() => undefined);
           continue;
         }
-        throw new ContingencyError("LOCKED", `operator ${this.scope.operatorSafe} is locked by ${info.holder ?? "?"} (pid ${info.pid ?? "?"})`, info);
+        throw new SafeOneTimeKeyError("LOCKED", `operator ${this.scope.operatorSafe} is locked by ${info.holder ?? "?"} (pid ${info.pid ?? "?"})`, info);
       }
     }
-    throw new ContingencyError("LOCKED", "could not acquire lock");
+    throw new SafeOneTimeKeyError("LOCKED", "could not acquire lock");
   }
 }
 

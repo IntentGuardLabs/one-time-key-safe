@@ -27,7 +27,7 @@ sdk/dist/
 *.tsbuildinfo
 coverage/
 # SDK runtime state (key store, state store with sealed payloads) and deployment output
-**/.contingency/
+**/.safe-one-time-key/
 sdk/deployment.json
 
 # AI agent configuration: local to each contributor, never committed

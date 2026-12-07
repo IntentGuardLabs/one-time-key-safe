@@ -31,7 +31,7 @@ import {
   safeTxHash,
   simulateSafeTransaction,
   toEthereumSignature,
-  type ContingencyClient,
+  type SafeOneTimeKeyClient,
   type FinancialCall,
   type KeyManager,
   type SafeTransaction,
@@ -75,7 +75,7 @@ interface PathResult {
   rpcCalls?: Stats;
 }
 
-async function sdkLoop(client: ContingencyClient, rpc: ReturnType<typeof countingClient>, op: () => Promise<{ gasUsed: bigint }>, n: number): Promise<PathResult> {
+async function sdkLoop(client: SafeOneTimeKeyClient, rpc: ReturnType<typeof countingClient>, op: () => Promise<{ gasUsed: bigint }>, n: number): Promise<PathResult> {
   const gas: number[] = [];
   const wall: number[] = [];
   const calls: number[] = [];
@@ -134,7 +134,7 @@ async function eoaMember(pc: PublicClient, eoa: ReturnType<typeof wallet>, roles
 }
 
 async function primitives() {
-  const dir = mkdtempSync(join(tmpdir(), "contingency-bench-"));
+  const dir = mkdtempSync(join(tmpdir(), "safe-one-time-key-bench-"));
   const ctx = { chainId: 1, operatorSafe: "0x000000000000000000000000000000000000dEaD" as Address };
   const digest = `0x${"ab".repeat(32)}` as Hex;
   const out: Record<string, Stats> = {};
@@ -252,8 +252,8 @@ async function fork() {
   const pc = env.anvil.publicClient;
   const t = env.arch.treasurySafe;
   const rpc = countingClient(env.anvil);
-  const { ContingencyClient } = await import("../src/index.js");
-  const client = new ContingencyClient({ ...env.config, publicClient: rpc.client });
+  const { SafeOneTimeKeyClient } = await import("../src/index.js");
+  const client = new SafeOneTimeKeyClient({ ...env.config, publicClient: rpc.client });
   await client.executeBatch([aave.approve(parseUnits("60", 18)), aave.supply(parseUnits("60", 18), t)]);
   const call = aave.withdraw(parseUnits("0.1", 18), t);
   const n = Math.min(N, 5);
@@ -272,7 +272,7 @@ async function fork() {
   // C again on the default deployment (KeyRotationGuard installed)
   const genv = await setupForkAave();
   const grpc = countingClient(genv.anvil);
-  const gclient = new ContingencyClient({ ...genv.config, publicClient: grpc.client });
+  const gclient = new SafeOneTimeKeyClient({ ...genv.config, publicClient: grpc.client });
   const gt = genv.arch.treasurySafe;
   await gclient.executeBatch([aave.approve(parseUnits("60", 18)), aave.supply(parseUnits("60", 18), gt)]);
   const CG = await sdkLoop(gclient, grpc, () => gclient.execute(aave.withdraw(parseUnits("0.1", 18), gt)), n);

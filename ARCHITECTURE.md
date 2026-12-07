@@ -21,7 +21,7 @@ This document is the root reference for how this project is structured and how d
 │   ├── src/KeyRotationGuard.sol   the one added contract: rotation guard on the Operator Safe (not audited)
 │   ├── src/mocks/MockERC20.sol    test-only token
 │   └── test/                      Validation, Authorization, Atomicity, Adversarial, AdminRotation, RotationGuard, GuardReview, ForkAave
-├── sdk/                           TypeScript SDK (@intentguard/contingency-sdk)
+├── sdk/                           TypeScript SDK (@intentguard/safe-one-time-key-sdk)
 │   ├── src/                       client, admin, safe, roles, verify, exposure, keys/, store/, deploy, policy, canonical, guard (+ generated guard-artifact)
 │   ├── test/                      unit, lifecycle, failures (EC-1…29), admin (EC-30…35), integrations, custody, admin-builder, guard (EC-49…53), fork/
 │   ├── scripts/                   deploy, bench, snapshot-canonical, sync-guard

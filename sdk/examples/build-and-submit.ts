@@ -11,7 +11,7 @@ import { JsonRpcProvider, Wallet } from "ethers";
 import { createWalletClient, encodeFunctionData, formatUnits, http, parseUnits, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { Web3 } from "web3";
-import { ContingencySDK, signAdminOperation } from "../src/index.js";
+import { SafeOneTimeKeySDK, signAdminOperation } from "../src/index.js";
 import { DEV_KEYS } from "../test/helpers/anvil.js";
 import { erc20, localFixture } from "../test/helpers/fixture.js";
 
@@ -20,7 +20,7 @@ try {
   const { relayer: _none, store, ...cfg } = f.config;
   // Your configuration: chain, Safes, Roles, role key, KMS adapter, state store and payload vault. No relayer.
   // (cfg.payloadVault seals signed payloads at rest: a signed payload is a bearer authorization.)
-  const sdk = new ContingencySDK({ ...cfg, stateStore: store! });
+  const sdk = new SafeOneTimeKeySDK({ ...cfg, stateStore: store! });
 
   const show = async (label: string, built: { operationId: string; signer: string; successor: string }, txHash: Hex) => {
     const r = await sdk.settle(txHash);

@@ -15,7 +15,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { operatorPayloadAad } from "../../src/vault.js";
 import {
   c,
-  ContingencyClient,
+  SafeOneTimeKeyClient,
   deployArchitecture,
   deployerRelayer,
   executeAdminOperation,
@@ -29,7 +29,7 @@ import {
   AesGcmPayloadVault,
   type Alert,
   type ArchitectureDeployment,
-  type ContingencyClientConfig,
+  type SafeOneTimeKeyClientConfig,
   type FinancialCall,
   type KeyManager,
   type OperationRecord,
@@ -85,7 +85,7 @@ export class ScriptedRelayer implements Relayer {
 
 export interface Fixture {
   anvil: Anvil;
-  client: ContingencyClient;
+  client: SafeOneTimeKeyClient;
   arch: ArchitectureDeployment;
   token: Address;
   counterparty: Address;
@@ -100,13 +100,13 @@ export interface Fixture {
   baseRelayer: LocalRelayer;
   alerts: Alert[];
   logs: string[];
-  config: ContingencyClientConfig;
+  config: SafeOneTimeKeyClientConfig;
   deployer: ReturnType<typeof wallet>;
   transfer(to: Address, amount: bigint): FinancialCall;
   approve(spender: Address, amount: bigint): FinancialCall;
   balanceOf(who: Address): Promise<bigint>;
   owners(): Promise<Address[]>;
-  newClient(overrides?: Partial<ContingencyClientConfig>): ContingencyClient;
+  newClient(overrides?: Partial<SafeOneTimeKeyClientConfig>): SafeOneTimeKeyClient;
   payloadVault: AesGcmPayloadVault;
   /** Test-only: open an operation's sealed payload (the store holds no plaintext). */
   payloadOf(op: OperationRecord): Promise<Hex>;
@@ -139,7 +139,7 @@ export async function localFixture(
   const deployHash = await deployer.deployContract({ abi, bytecode, args: ["Mock USD", "mUSD"] });
   const token = getAddress((await pc.waitForTransactionReceipt({ hash: deployHash })).contractAddress!);
 
-  const stateDir = mkdtempSync(join(tmpdir(), "contingency-"));
+  const stateDir = mkdtempSync(join(tmpdir(), "safe-one-time-key-"));
   const keyManager: KeyManager =
     opts.keyManager === "kms"
       ? new MockKmsKeyManager()
@@ -185,7 +185,7 @@ export async function localFixture(
     warn: (m, f) => logs.push(JSON.stringify({ level: "warn", m, f }, (_, v) => (typeof v === "bigint" ? v.toString() : v))),
     error: (m, f) => logs.push(JSON.stringify({ level: "error", m, f }, (_, v) => (typeof v === "bigint" ? v.toString() : v))),
   };
-  const config: ContingencyClientConfig = {
+  const config: SafeOneTimeKeyClientConfig = {
     chainId: anvil.chainId,
     publicClient: pc,
     treasurySafe: arch.treasurySafe,
@@ -202,7 +202,7 @@ export async function localFixture(
     onAlert: (a) => alerts.push(a),
     logger,
   };
-  const client = new ContingencyClient(config);
+  const client = new SafeOneTimeKeyClient(config);
   await client.initialize(arch.initialKey);
 
   return {
@@ -230,7 +230,7 @@ export async function localFixture(
       (await pc.readContract({ address: arch.operatorSafe, abi: parseAbi(["function getOwners() view returns (address[])"]), functionName: "getOwners" })).map(
         (a) => getAddress(a),
       ),
-    newClient: (overrides = {}) => new ContingencyClient({ ...config, ...overrides }),
+    newClient: (overrides = {}) => new SafeOneTimeKeyClient({ ...config, ...overrides }),
     payloadVault,
     payloadOf: (op) => payloadVault.open(op.sealedPayload!, operatorPayloadAad(anvil.chainId, arch.operatorSafe, op.id, op.safeTxHash)),
     asAdmins: async (calls) => {

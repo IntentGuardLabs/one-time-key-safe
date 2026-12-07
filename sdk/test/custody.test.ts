@@ -10,11 +10,11 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AesGcmPayloadVault,
-  ContingencyError,
-  ContingencySDK,
-  isContingencyError,
-  type ContingencyClient,
-  type ContingencyClientConfig,
+  SafeOneTimeKeyError,
+  SafeOneTimeKeySDK,
+  isSafeOneTimeKeyError,
+  type SafeOneTimeKeyClient,
+  type SafeOneTimeKeyClientConfig,
   type ErrorCode,
 } from "../src/index.js";
 import { safeAbi } from "../src/abi.js";
@@ -27,9 +27,9 @@ let f: Fixture;
 let submitter: ReturnType<typeof createWalletClient>;
 
 /** The customer's client: no relayer; optional overrides (alert thresholds, another vault). */
-function customer(overrides: Partial<ContingencyClientConfig> = {}): ContingencyClient {
+function customer(overrides: Partial<SafeOneTimeKeyClientConfig> = {}): SafeOneTimeKeyClient {
   const { relayer: _relayer, store, ...rest } = f.config;
-  return new ContingencySDK({ ...rest, stateStore: store!, ...overrides });
+  return new SafeOneTimeKeySDK({ ...rest, stateStore: store!, ...overrides });
 }
 const submit = (payload: { to: Hex; value: bigint; data: Hex }, gas?: bigint) =>
   submitter.sendTransaction({ ...payload, ...(gas ? { gas } : {}), account: submitter.account!, chain: f.anvil.publicClient.chain! });
@@ -40,8 +40,8 @@ async function rejects(p: Promise<unknown>, code: ErrorCode) {
     () => undefined,
     (x: unknown) => x,
   );
-  expect(isContingencyError(e, code), `expected ${code}, got ${String(e)}`).toBe(true);
-  return e as ContingencyError;
+  expect(isSafeOneTimeKeyError(e, code), `expected ${code}, got ${String(e)}`).toBe(true);
+  return e as SafeOneTimeKeyError;
 }
 
 beforeAll(async () => {
@@ -55,7 +55,7 @@ afterAll(async () => {
 describe("payload custody (01 rule 9)", () => {
   it("payloadVault is required", () => {
     const { payloadVault: _v, ...rest } = f.config;
-    expect(() => new ContingencySDK(rest as ContingencyClientConfig)).toThrow(/payloadVault required/);
+    expect(() => new SafeOneTimeKeySDK(rest as SafeOneTimeKeyClientConfig)).toThrow(/payloadVault required/);
   });
 
   it("state.json holds the payload only sealed; the blob opens only with its key and its own record", async () => {
@@ -81,8 +81,8 @@ describe("payload custody (01 rule 9)", () => {
     const seen: Hex[] = [];
     const leaky = { id: "leaky", submit: async (req: { data: Hex }) => (seen.push(req.data), Promise.reject(new Error(`send failed. Request Arguments: data: ${req.data}`))) };
     const client = f.newClient({ relayer: leaky });
-    const err = (await client.execute(f.transfer(f.counterparty, 1n)).catch((e) => e)) as ContingencyError;
-    expect(isContingencyError(err)).toBe(true);
+    const err = (await client.execute(f.transfer(f.counterparty, 1n)).catch((e) => e)) as SafeOneTimeKeyError;
+    expect(isSafeOneTimeKeyError(err)).toBe(true);
     const s = await f.store.read();
     expect(s.halt?.code).toBe("RECOVERY_FAILED");
     const secrets = [...new Set(seen)].flatMap((d) => [d.slice(2).toLowerCase(), signatureOf(d)]);

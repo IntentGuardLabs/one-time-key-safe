@@ -13,7 +13,7 @@ import {
   encodeRolesCall,
   encodeSwapOwner,
   FileStateStore,
-  isContingencyError,
+  isSafeOneTimeKeyError,
   isRoleMember,
   MockKmsKeyManager,
   safeTxHash,
@@ -121,7 +121,7 @@ describe("before signing: nothing disclosed", () => {
     const km = fx.keyManager as MockKmsKeyManager;
     km.hsm.faults.signingUnavailable = true;
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "SIGNING_FAILED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "SIGNING_FAILED")).toBe(true);
     const st = await fx.store.read();
     const op = st.operations.at(-1)!;
     expect(op.status).toBe("ABANDONED");
@@ -139,7 +139,7 @@ describe("before signing: nothing disclosed", () => {
     const km = fx.keyManager as MockKmsKeyManager;
     km.hsm.faults.unavailable = true;
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "SUCCESSOR_UNAVAILABLE")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "SUCCESSOR_UNAVAILABLE")).toBe(true);
     const st = await fx.store.read();
     expect(st.operations).toEqual([]);
     expect(st.keys[st.activeKeyId!]!.state).toBe("ACTIVE_UNEXPOSED");
@@ -154,7 +154,7 @@ describe("before signing: nothing disclosed", () => {
     const active = st0.keys[st0.activeKeyId!]!;
     km.next = { keyId: active.keyId, address: active.address };
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "KEY_REUSE")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "KEY_REUSE")).toBe(true);
     expect(km.retired).not.toContain(active.keyId);
     // the active key still works: the next operation signs with it
     const ok = await fx.client.execute(fx.transfer(fx.counterparty, amount));
@@ -169,7 +169,7 @@ describe("before signing: nothing disclosed", () => {
     await fx.anvil.testClient.setNonce({ address: used.address, nonce: 1 });
     km.next = used;
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "KEY_REUSE")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "KEY_REUSE")).toBe(true);
     expect(km.retired).toContain(used.keyId);
   });
 });
@@ -195,7 +195,7 @@ describe("after signing: submission and execution failures", () => {
     const fx = await setup();
     fx.relayer.script = Array(12).fill("throw");
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "SUBMISSION_FAILED") || isContingencyError(err, "HALTED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "SUBMISSION_FAILED") || isSafeOneTimeKeyError(err, "HALTED")).toBe(true);
     const st = await fx.store.read();
     expect(st.halt?.code).toBe("RECOVERY_FAILED");
     expect(fx.alerts.some((a) => a.level === "critical" && a.adminActions.length > 0)).toBe(true);
@@ -216,7 +216,7 @@ describe("after signing: submission and execution failures", () => {
     const client = fx.newClient({ receiptTimeoutMs: 1_000 });
     fx.relayer.script = ["drop"];
     const err = await client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "RECEIPT_TIMEOUT")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "RECEIPT_TIMEOUT")).toBe(true);
     const pending = await client.getStatus();
     expect(pending.pendingOperations).toHaveLength(1);
     expect(pending.activeKey?.state).toBe("SUBMITTED");
@@ -232,7 +232,7 @@ describe("after signing: submission and execution failures", () => {
     const client = fx.newClient({ receiptTimeoutMs: 1_000 });
     fx.relayer.script = ["drop"];
     const err = await client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "RECEIPT_TIMEOUT")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "RECEIPT_TIMEOUT")).toBe(true);
     // the same key signs another transaction at the same nonce (e.g. a replacement built by other tooling); it is mined instead
     await outOfBand(fx, [encodeRolesCall(fx.arch.zodiacRoles, ROLE_KEY, fx.transfer(fx.counterparty, 1n))]);
     const status = await client.recoverPendingRotation();
@@ -260,7 +260,7 @@ describe("after signing: submission and execution failures", () => {
       },
     ];
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "EXECUTION_FAILED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "EXECUTION_FAILED")).toBe(true);
     const st = await fx.store.read();
     const original = st.operations.find((o) => o.kind === "execute")!;
     const recovery = st.operations.find((o) => o.kind === "recovery")!;
@@ -282,7 +282,7 @@ describe("after signing: submission and execution failures", () => {
     const fx = await setup();
     fx.relayer.script = [{ gas: 70_000n }];
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "EXECUTION_FAILED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "EXECUTION_FAILED")).toBe(true);
     const original = (await opsOf(fx, "execute"))[0]!;
     expect(original.revertedTxHash).toBeDefined();
     expect(original.status).toBe("SUPERSEDED");
@@ -296,7 +296,7 @@ describe("after signing: submission and execution failures", () => {
     const fx = await setup();
     fx.relayer.script = [async () => fx.deployer.sendTransaction({ to: fx.arch.operatorSafe, value: 0n })];
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "EXECUTION_FAILED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "EXECUTION_FAILED")).toBe(true);
     expect(fx.alerts.some((a) => a.level === "critical" && a.code === "EXPOSED_KEY_AUTHORIZED")).toBe(true);
     await fx.client.finalize();
     const st = await fx.store.read();
@@ -389,7 +389,7 @@ describe("crashes, restarts and concurrency", () => {
     const other = new FileStateStore(fx.store.dir, fx.store.scope);
     const release = await other.lock("other-process");
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "LOCKED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "LOCKED")).toBe(true);
     await release();
     writeFileSync(fx.store.lockFile, JSON.stringify({ pid: 2 ** 22 + 12345, host: hostname(), holder: "dead" }));
     await fx.client.execute(fx.transfer(fx.counterparty, amount));
@@ -436,7 +436,7 @@ describe("compromise, bypass and configuration drift", () => {
     const current = (await fx.owners())[0]!;
     await outOfBand(fx, [encodeSwapOwner(fx.arch.operatorSafe, current, thief)]);
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "HALTED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "HALTED")).toBe(true);
     const alert = fx.alerts.find((a) => a.code === "COMPROMISE_SUSPECTED")!;
     expect(alert.level).toBe("critical");
     expect(alert.adminActions.length).toBe(2);
@@ -447,7 +447,7 @@ describe("compromise, bypass and configuration drift", () => {
     // Treasury admins revoke without operator cooperation
     await fx.asAdmins(alert.adminActions);
     expect(await isRoleMember(fx.anvil.publicClient, fx.arch.zodiacRoles, ROLE_KEY, fx.arch.operatorSafe)).toBe(false);
-    expect(isContingencyError(await fx.client.execute(fx.transfer(fx.counterparty, 1n)).catch((e) => e), "HALTED")).toBe(true);
+    expect(isSafeOneTimeKeyError(await fx.client.execute(fx.transfer(fx.counterparty, 1n)).catch((e) => e), "HALTED")).toBe(true);
   });
 
   it("EC-29 (V1, no guard) active key signs outside the SDK without changing owner (installs a fallback handler): compromise, not drift", async () => {
@@ -462,7 +462,7 @@ describe("compromise, bypass and configuration drift", () => {
     const cfg = await fx.client.verifyConfiguration();
     expect(cfg.checks.find((c) => c.id === "operator-no-fallback-handler")?.ok).toBe(false);
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "HALTED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "HALTED")).toBe(true);
     expect(err.message).toMatch(/EC-29/);
     const st = await fx.store.read();
     expect(st.halt?.code).toBe("COMPROMISE_SUSPECTED");
@@ -477,10 +477,10 @@ describe("compromise, bypass and configuration drift", () => {
       { to: fx.arch.zodiacRoles, data: encodeFunctionData({ abi: rolesAbi, functionName: "assignRoles", args: [extra, [ROLE_KEY], [true]] }) },
     ]);
     const err = await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "HALTED")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "HALTED")).toBe(true);
     expect((await fx.store.read()).halt?.code).toBe("CONFIGURATION_DRIFT");
     expect(fx.alerts.some((a) => a.code === "CONFIGURATION_DRIFT")).toBe(true);
-    expect(isContingencyError(await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e), "HALTED")).toBe(true);
+    expect(isSafeOneTimeKeyError(await fx.client.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e), "HALTED")).toBe(true);
     await fx.client.acceptConfiguration();
     await fx.client.execute(fx.transfer(fx.counterparty, amount));
     expect(await fx.balanceOf(fx.counterparty)).toBe(amount);
@@ -490,7 +490,7 @@ describe("compromise, bypass and configuration drift", () => {
     const fx = await setup();
     const wrong = fx.newClient({ chainId: fx.anvil.chainId + 1 });
     const err = await wrong.execute(fx.transfer(fx.counterparty, amount)).catch((e) => e);
-    expect(isContingencyError(err, "CHAIN_MISMATCH") || isContingencyError(err, "CONFIG_INVALID")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "CHAIN_MISMATCH") || isSafeOneTimeKeyError(err, "CONFIG_INVALID")).toBe(true);
     expect(await lastOp(fx)).toBeUndefined();
   });
 });

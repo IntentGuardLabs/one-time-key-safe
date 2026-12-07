@@ -8,7 +8,7 @@ import { concat, createWalletClient, getAddress, http, parseUnits, type Address,
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Web3 } from "web3";
-import { ContingencySDK, isContingencyError, type BuiltOperation, type ContingencyClient, type ErrorCode } from "../src/index.js";
+import { SafeOneTimeKeySDK, isSafeOneTimeKeyError, type BuiltOperation, type SafeOneTimeKeyClient, type ErrorCode } from "../src/index.js";
 import { DEV_KEYS } from "./helpers/anvil.js";
 import { erc20, localFixture, type Fixture } from "./helpers/fixture.js";
 
@@ -18,7 +18,7 @@ const makeViem = (f: Fixture) =>
   createWalletClient({ account: privateKeyToAccount(VIEM_KEY), chain: f.anvil.publicClient.chain!, transport: http(f.anvil.rpcUrl) });
 
 let f: Fixture;
-let sdk: ContingencyClient;
+let sdk: SafeOneTimeKeyClient;
 let ethersProvider: JsonRpcProvider;
 let ethersSigner: Wallet;
 let viemWallet: ReturnType<typeof makeViem>;
@@ -26,9 +26,9 @@ let web3: Web3;
 let web3From: string;
 
 /** The customer's configuration: no relayer. A new instance is also what a restarted process gets. */
-function customerSdk(): ContingencyClient {
+function customerSdk(): SafeOneTimeKeyClient {
   const { relayer: _relayer, store, ...rest } = f.config;
-  return new ContingencySDK({ ...rest, stateStore: store! });
+  return new SafeOneTimeKeySDK({ ...rest, stateStore: store! });
 }
 
 beforeAll(async () => {
@@ -60,7 +60,7 @@ async function rejects(p: Promise<unknown>, code: ErrorCode) {
     () => undefined,
     (x: unknown) => x,
   );
-  expect(isContingencyError(e, code), `expected ${code}, got ${String(e)}`).toBe(true);
+  expect(isSafeOneTimeKeyError(e, code), `expected ${code}, got ${String(e)}`).toBe(true);
   return e as { details?: Record<string, unknown> };
 }
 const viaEthers = async (b: BuiltOperation, extra: { gasLimit?: bigint } = {}) => (await ethersSigner.sendTransaction({ ...b.payload, ...extra })).hash as Hex;

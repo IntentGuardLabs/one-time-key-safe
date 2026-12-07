@@ -1,6 +1,6 @@
 # Threat Model — Ephemeral Operator Keys for Safe + Zodiac Roles
 
-Scope: the contingency SDK (`sdk/`) and the contract architecture validated in `foundry/`. Status: proof of concept, 2026-12-05; Treasury administrative key rotation added 2026-12-06; mandatory rotation enforced on chain by `KeyRotationGuard` on the Operator Safe since 2026-12-07 (tested, **not audited**).
+Scope: the Safe One-Time Key SDK (`sdk/`) and the contract architecture validated in `foundry/`. Status: proof of concept, 2026-12-05; Treasury administrative key rotation added 2026-12-06; mandatory rotation enforced on chain by `KeyRotationGuard` on the Operator Safe since 2026-12-07 (tested, **not audited**).
 
 ## 1. What this protects, and against what
 
@@ -103,7 +103,7 @@ Caveats of the on-chain layer:
 | Private keys never enter the state store or logs | `lifecycle.test.ts` "never writes private key material" |
 | Treasury admin operations: nothing to sign unless every signer is replaced by a fresh address (no code, nonce 0, not an owner, distinct); owner/threshold management in the calls is refused; exposed owners left in place are refused unless accepted | `prepareAdminOperation` gates A–D, 04 EC-30/31 |
 | Treasury admin operations: only declared (hence replaced) signers' signatures are relayed; the batch must still equal calls + planned rotation; effects are verified from events and post-state (owners in order, threshold, nonce) | `executeAdminOperation`, `verifyAdminExecution`, 04 EC-32…35 |
-| The operator client accepts an SDK admin operation into its baseline only when nothing else changed | `settleAdminTransaction`, `ContingencyClient.executeAdminOperation` |
+| The operator client accepts an SDK admin operation into its baseline only when nothing else changed | `settleAdminTransaction`, `SafeOneTimeKeyClient.executeAdminOperation` |
 | One pending admin payload: a second is built only as a rotation-only cancel that replaces every signer of the pending one | `buildAdminTransaction`, 04 EC-47 |
 | Signed payloads (operator and admin) are stored only sealed by the `PayloadVault`, bound to their record; logs, alerts, halt reasons and errors carry no hex run of signature length or more | `vault.ts`, `custody.test.ts`, 04 EC-45/46 |
 | Recovery is never refused for attempt counts; exposure duration of an exposed, still-authorized key (operator or admin signers) raises warning then critical alerts, persisted | `escalateExposure`, 04 EC-43/44 |

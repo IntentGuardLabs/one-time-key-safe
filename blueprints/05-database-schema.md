@@ -1,11 +1,11 @@
-# 05 — Storage Schema (Contingency SDK)
+# 05 — Storage Schema (Safe One-Time Key SDK)
 
 ## Changelog
 - 2026-12-05: Initial version: file state store and local development key store.
 - 2026-12-05: `expectedOperatorNonce` (04 EC-29).
 - 2026-12-06: Builder API (01): a submission observed by `settle(txHash)` is recorded in `OperationRecord.submissions` with `relayer: "external"` before the receipt wait, so a restart or `recover()` knows the hash. No new fields. A built payload is not stored separately: it is `{ to: operatorSafe, value: 0, data: execCalldata }` of the pending operation.
 - 2026-12-06: Review of the builder API. Signed payloads are stored only sealed (`sealedPayload`, `PayloadVault`, 02); the plaintext fields `signature` and `execCalldata` are gone, so `state.json` holds no usable authorization. `recoveryAttempts` added; `submitAttempts` is never reset. `keys[].exposureAlert`. `adminOperations[]` persists builder admin operations (the stateless functions still persist nothing). A state file written before this entry has plaintext `execCalldata` in operations: there are no deployments, so no migration is provided; delete the PoC state.
-- 2026-12-06: Treasury administrative operations persist nothing in the SDK. The caller keeps the `PreparedAdminOperation` and the signatures (bigint-safe JSON). Re-running `executeAdminOperation` with them is idempotent (04 EC-34/35). `ContingencyClient.executeAdminOperation` only rewrites `baseline`.
+- 2026-12-06: Treasury administrative operations persist nothing in the SDK. The caller keeps the `PreparedAdminOperation` and the signatures (bigint-safe JSON). Re-running `executeAdminOperation` with them is idempotent (04 EC-34/35). `SafeOneTimeKeyClient.executeAdminOperation` only rewrites `baseline`.
 - 2026-12-07: Rotation guard (03 `key-rotation-guard.md`). No SDK storage change. The guard holds its own on-chain state: `used[operatorSafe][owner]` (persistent, only grows) and a per-Safe lock and signer in transient storage (cleared within the transaction). `deployment.json` (written by `scripts/deploy.ts`, not a store) gains `rotationGuard`.
 
 ## What This File Covers

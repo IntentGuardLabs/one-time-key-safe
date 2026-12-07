@@ -13,10 +13,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildBatchTransaction,
   COMPATIBILITY_FALLBACK_HANDLER,
-  ContingencySDK,
+  SafeOneTimeKeySDK,
   encodeRolesCall,
   encodeSwapOwner,
-  isContingencyError,
+  isSafeOneTimeKeyError,
   isUsedByGuard,
   LocalDevKeyManager,
   readSafeState,
@@ -150,11 +150,11 @@ describe("EC-49 transactions the active key signs outside the SDK", () => {
 describe("EC-50 guard configuration differs from the client configuration", () => {
   it("a client that expects no guard, or another guard, fails the configuration checks", async () => {
     const { rotationGuard: _g, ...v1 } = f.config;
-    const noGuard = await new ContingencySDK(v1).verifyConfiguration();
+    const noGuard = await new SafeOneTimeKeySDK(v1).verifyConfiguration();
     expect(noGuard.ok).toBe(false);
     expect(noGuard.checks.find((c) => c.id === "operator-no-guard")).toMatchObject({ ok: false });
 
-    const other = await new ContingencySDK({ ...v1, rotationGuard: f.attacker }).verifyConfiguration();
+    const other = await new SafeOneTimeKeySDK({ ...v1, rotationGuard: f.attacker }).verifyConfiguration();
     expect(other.checks.find((c) => c.id === "operator-rotation-guard")).toMatchObject({ ok: false });
     expect(other.checks.find((c) => c.id === "operator-guard-code")).toMatchObject({ ok: false });
   });
@@ -171,7 +171,7 @@ describe("EC-52 successor already in the guard's used registry", () => {
     const signedBefore = (await f.store.read()).operations.filter((o) => o.status !== "PREPARED").length;
     const err = await f.client.buildTransaction(f.transfer(f.counterparty, 3n)).catch((e) => e);
     km.onGenerate = undefined;
-    expect(isContingencyError(err, "KEY_REUSE")).toBe(true);
+    expect(isSafeOneTimeKeyError(err, "KEY_REUSE")).toBe(true);
     expect(err.details).toMatchObject({ usedOnChain: true });
     const st = await f.store.read();
     expect(st.operations.filter((o) => o.status !== "PREPARED").length).toBe(signedBefore); // nothing signed

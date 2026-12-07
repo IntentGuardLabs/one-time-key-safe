@@ -1,5 +1,5 @@
 /**
- * ContingencyClient — every operation the Operator Safe performs also replaces its owner.
+ * SafeOneTimeKeyClient — every operation the Operator Safe performs also replaces its owner.
  *
  * Lifecycle: blueprints/01-pipeline-orchestration.md. Failure handling: blueprints/04-edge-cases.md.
  * What is SDK-enforced vs consensus-enforced: docs/THREAT_MODEL.md.
@@ -29,7 +29,7 @@ import {
   recoverAdminSignatures,
   verifiedAdminResult,
 } from "./admin.js";
-import { ContingencyError, isContingencyError } from "./errors.js";
+import { SafeOneTimeKeyError, isSafeOneTimeKeyError } from "./errors.js";
 import { buildExposureReport } from "./exposure.js";
 import { isUsedByGuard } from "./guard.js";
 import { activeKeyExposure, DEFAULT_EXPOSURE_ALERTS, escalates, exposureLevel, signedAtOf } from "./monitor.js";
@@ -56,7 +56,7 @@ import type {
   Baseline,
   BuiltOperation,
   ConfigurationReport,
-  ContingencyClientConfig,
+  SafeOneTimeKeyClientConfig,
   ExecutionResult,
   ExposureReport,
   FinancialCall,
@@ -84,7 +84,7 @@ import { captureBaseline, verifyConfiguration, verifyExecution, type Deployment 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 const MAX_SUBMISSIONS_PER_OPERATION = 3;
 
-export class ContingencyClient {
+export class SafeOneTimeKeyClient {
   readonly publicClient: PublicClient;
   readonly deployment: Deployment;
   private readonly log: Logger;
@@ -101,20 +101,20 @@ export class ContingencyClient {
   /** Results of operations settled during recovery, so execute() can report an operation recovery completed. */
   private readonly settled = new Map<string, ExecutionResult>();
 
-  constructor(private readonly cfg: ContingencyClientConfig) {
-    if (!cfg.publicClient && !cfg.rpcUrl) throw new ContingencyError("CONFIG_INVALID", "rpcUrl or publicClient required");
-    if (size(cfg.roleKey) !== 32) throw new ContingencyError("CONFIG_INVALID", "roleKey must be bytes32");
+  constructor(private readonly cfg: SafeOneTimeKeyClientConfig) {
+    if (!cfg.publicClient && !cfg.rpcUrl) throw new SafeOneTimeKeyError("CONFIG_INVALID", "rpcUrl or publicClient required");
+    if (size(cfg.roleKey) !== 32) throw new SafeOneTimeKeyError("CONFIG_INVALID", "roleKey must be bytes32");
     const store = cfg.stateStore ?? cfg.store;
-    if (!store) throw new ContingencyError("CONFIG_INVALID", "stateStore required");
-    if (cfg.stateStore && cfg.store && cfg.stateStore !== cfg.store) throw new ContingencyError("CONFIG_INVALID", "stateStore and store differ");
+    if (!store) throw new SafeOneTimeKeyError("CONFIG_INVALID", "stateStore required");
+    if (cfg.stateStore && cfg.store && cfg.stateStore !== cfg.store) throw new SafeOneTimeKeyError("CONFIG_INVALID", "stateStore and store differ");
     this.store = store;
     if (!cfg.payloadVault) {
-      throw new ContingencyError("CONFIG_INVALID", "payloadVault required: signed payloads are bearer authorizations and are stored only sealed (blueprints/01 rule 9)");
+      throw new SafeOneTimeKeyError("CONFIG_INVALID", "payloadVault required: signed payloads are bearer authorizations and are stored only sealed (blueprints/01 rule 9)");
     }
     this.vault = cfg.payloadVault;
     this.exposureAlerts = { ...DEFAULT_EXPOSURE_ALERTS, ...cfg.exposureAlerts };
     if (this.exposureAlerts.criticalAfterMs < this.exposureAlerts.warningAfterMs) {
-      throw new ContingencyError("CONFIG_INVALID", "exposureAlerts.criticalAfterMs must be ≥ warningAfterMs");
+      throw new SafeOneTimeKeyError("CONFIG_INVALID", "exposureAlerts.criticalAfterMs must be ≥ warningAfterMs");
     }
     this.publicClient = cfg.publicClient ?? createPublicClient({ transport: http(cfg.rpcUrl, { retryCount: 3 }) });
     this.deployment = {
@@ -168,15 +168,15 @@ export class ContingencyClient {
       await this.assertChain();
       const address = getAddress(initialKey.address);
       if (getAddress(await this.cfg.keyManager.getAddress(initialKey.keyId)) !== address) {
-        throw new ContingencyError("KEY_MISMATCH", "key manager address differs from the provided key reference");
+        throw new SafeOneTimeKeyError("KEY_MISMATCH", "key manager address differs from the provided key reference");
       }
       const onchain = await readSafeState(this.publicClient, this.deployment.operatorSafe);
       if (onchain.owners.length !== 1 || onchain.owners[0] !== address || onchain.threshold !== 1n) {
-        throw new ContingencyError("KEY_MISMATCH", `Operator Safe owners ${onchain.owners.join(",")} are not [${address}]`);
+        throw new SafeOneTimeKeyError("KEY_MISMATCH", `Operator Safe owners ${onchain.owners.join(",")} are not [${address}]`);
       }
       const state = await this.store.read();
       if (state.activeKeyId && state.activeKeyId !== initialKey.keyId) {
-        throw new ContingencyError("CONFIG_INVALID", "state store already initialized with another key");
+        throw new SafeOneTimeKeyError("CONFIG_INVALID", "state store already initialized with another key");
       }
       const baseline = await captureBaseline(this.publicClient, this.deployment);
       await this.store.update((s) => {
@@ -189,7 +189,7 @@ export class ContingencyClient {
       });
       const report = await this.verifyConfiguration();
       if (!report.ok) {
-        throw new ContingencyError("CONFIG_INVALID", "configuration checks failed", { failed: report.checks.filter((c) => !c.ok) });
+        throw new SafeOneTimeKeyError("CONFIG_INVALID", "configuration checks failed", { failed: report.checks.filter((c) => !c.ok) });
       }
       this.log.info("initialized", { operatorSafe: this.deployment.operatorSafe, owner: address });
       return report;
@@ -219,7 +219,7 @@ export class ContingencyClient {
     return this.exclusive(async () => {
       await this.assertChain();
       if (getAddress(prepared.treasurySafe) !== getAddress(this.deployment.treasurySafe)) {
-        throw new ContingencyError("CONFIG_INVALID", `prepared for Treasury ${prepared.treasurySafe}, client manages ${this.deployment.treasurySafe}`);
+        throw new SafeOneTimeKeyError("CONFIG_INVALID", `prepared for Treasury ${prepared.treasurySafe}, client manages ${this.deployment.treasurySafe}`);
       }
       const result = await executeAdminOperation(this.publicClient, relayer, prepared, signatures, { receiptTimeoutMs: this.receiptTimeoutMs });
       // a builder record for the same hash (finalized, then executed through the relayer instead) is settled too
@@ -254,7 +254,7 @@ export class ContingencyClient {
         const replaced = new Set(request.replacements.map((r) => getAddress(r.oldOwner)));
         const exposed = [...new Set(pending.flatMap((a) => a.signers ?? []))];
         if (request.calls.length > 0 || exposed.some((x) => !replaced.has(x))) {
-          throw new ContingencyError(
+          throw new SafeOneTimeKeyError(
             "OPERATION_PENDING",
             `admin operation ${pending[0]!.safeTxHash} is ${pending[0]!.status}: settleAdminTransaction(txHash) its submission, or cancel it with a rotation-only buildAdminTransaction({ calls: [] }) that replaces its signers (EC-47)`,
             { safeTxHash: pending[0]!.safeTxHash, status: pending[0]!.status, signers: exposed },
@@ -303,12 +303,12 @@ export class ContingencyClient {
     return this.exclusive(async () => {
       await this.assertChain();
       const rec = ((await this.store.read()).adminOperations ?? []).find((a) => a.safeTxHash === prepared.safeTxHash);
-      if (!rec) throw new ContingencyError("ADMIN_ROTATION_INVALID", `${prepared.safeTxHash} was not built by buildAdminTransaction`);
+      if (!rec) throw new SafeOneTimeKeyError("ADMIN_ROTATION_INVALID", `${prepared.safeTxHash} was not built by buildAdminTransaction`);
       if (rec.status === "CONFIRMED") {
-        throw new ContingencyError("ADMIN_STATE_CHANGED", `already executed in ${rec.inclusion?.txHash}`, { safeTxHash: rec.safeTxHash, executedIn: rec.inclusion?.txHash });
+        throw new SafeOneTimeKeyError("ADMIN_STATE_CHANGED", `already executed in ${rec.inclusion?.txHash}`, { safeTxHash: rec.safeTxHash, executedIn: rec.inclusion?.txHash });
       }
       if (rec.status === "SUPERSEDED" || rec.status === "ABANDONED") {
-        throw new ContingencyError("ADMIN_STATE_CHANGED", `admin operation ${rec.safeTxHash} is ${rec.status}: build a new one`, { safeTxHash: rec.safeTxHash, status: rec.status });
+        throw new SafeOneTimeKeyError("ADMIN_STATE_CHANGED", `admin operation ${rec.safeTxHash} is ${rec.status}: build a new one`, { safeTxHash: rec.safeTxHash, status: rec.status });
       }
       const p = rec.prepared; // the stored operation is authoritative, not the caller's copy
       const safeTx = checkPreparedAdminOperation(p, this.deployment.chainId);
@@ -358,7 +358,7 @@ export class ContingencyClient {
       const done = records.find((a) => a.status === "CONFIRMED" && a.inclusion?.txHash === txHash);
       if (done) return verifiedAdminResult(this.publicClient, done.prepared, await this.publicClient.getTransactionReceipt({ hash: txHash }), false);
       const candidates = records.filter((a) => (a.status === "SIGNED" || a.status === "SUBMITTED") && a.sealedPayload);
-      if (!candidates.length) throw new ContingencyError("UNKNOWN_TRANSACTION", `no admin payload is pending; ${txHash} settles nothing`, { txHash });
+      if (!candidates.length) throw new SafeOneTimeKeyError("UNKNOWN_TRANSACTION", `no admin payload is pending; ${txHash} settles nothing`, { txHash });
       const byInput = async (): Promise<AdminOperationRecord | undefined> => {
         const tx = await this.publicClient.getTransaction({ hash: txHash }).catch(() => undefined);
         if (!tx?.to || getAddress(tx.to) !== treasury) return undefined;
@@ -372,7 +372,7 @@ export class ContingencyClient {
         receipt = await this.waitReceipt(txHash);
         rec = (await byInput()) ?? candidates.find((a) => this.executedBy(receipt!, treasury, a.safeTxHash));
         if (!rec) {
-          throw new ContingencyError("UNKNOWN_TRANSACTION", `${txHash} is not a submission of a pending admin operation`, {
+          throw new SafeOneTimeKeyError("UNKNOWN_TRANSACTION", `${txHash} is not a submission of a pending admin operation`, {
             txHash,
             receiptStatus: receipt.status,
             pending: candidates.map((a) => a.safeTxHash),
@@ -489,7 +489,7 @@ export class ContingencyClient {
 
   /** As buildTransaction, for several calls executed atomically with one rotation. */
   async buildBatch(calls: FinancialCall[]): Promise<BuiltOperation> {
-    if (calls.length === 0) throw new ContingencyError("CONFIG_INVALID", "buildBatch needs at least one call; use buildRotation()");
+    if (calls.length === 0) throw new SafeOneTimeKeyError("CONFIG_INVALID", "buildBatch needs at least one call; use buildRotation()");
     return this.exclusive(() => this.build("execute", calls.map(normalizeCall)));
   }
 
@@ -507,12 +507,12 @@ export class ContingencyClient {
       await this.assertChain();
       await this.escalateExposure();
       const s = await this.store.read();
-      if (s.halt?.code === "COMPROMISE_SUSPECTED") throw new ContingencyError("HALTED", `${s.halt.code}: ${s.halt.reason}`);
+      if (s.halt?.code === "COMPROMISE_SUSPECTED") throw new SafeOneTimeKeyError("HALTED", `${s.halt.code}: ${s.halt.reason}`);
       const done = s.operations.find((o) => o.inclusion?.txHash === txHash && (o.status === "CONFIRMED" || o.status === "FINALIZED"));
       if (done) return this.settled.get(done.id) ?? (await this.resultFromChain(done));
       const candidates = s.operations.filter((o) => (o.status === "SIGNED" || o.status === "SUBMITTED") && o.sealedPayload);
       const adminHint = (s.adminOperations ?? []).some((a) => a.status === "SIGNED" || a.status === "SUBMITTED") ? " (Treasury admin transactions settle with settleAdminTransaction)" : "";
-      if (!candidates.length) throw new ContingencyError("UNKNOWN_TRANSACTION", `no signed operation is pending; ${txHash} settles nothing${adminHint}`, { txHash });
+      if (!candidates.length) throw new SafeOneTimeKeyError("UNKNOWN_TRANSACTION", `no signed operation is pending; ${txHash} settles nothing${adminHint}`, { txHash });
       const byInput = async (): Promise<OperationRecord | undefined> => {
         const tx = await this.publicClient.getTransaction({ hash: txHash }).catch(() => undefined);
         if (!tx?.to || getAddress(tx.to) !== this.deployment.operatorSafe) return undefined;
@@ -532,7 +532,7 @@ export class ContingencyClient {
       const receipt = await this.waitReceipt(txHash);
       op = (await byInput()) ?? candidates.find((o) => this.executedIn(receipt, o.safeTxHash));
       if (!op) {
-        throw new ContingencyError("UNKNOWN_TRANSACTION", `${txHash} is not a submission of a pending operation${adminHint}`, {
+        throw new SafeOneTimeKeyError("UNKNOWN_TRANSACTION", `${txHash} is not a submission of a pending operation${adminHint}`, {
           txHash,
           receiptStatus: receipt.status,
           pending: candidates.map((o) => o.id),
@@ -574,7 +574,7 @@ export class ContingencyClient {
 
   /** Convenience: build + Relayer.submit + settle (relayer required). */
   async executeBatch(calls: FinancialCall[]): Promise<ExecutionResult> {
-    if (calls.length === 0) throw new ContingencyError("CONFIG_INVALID", "executeBatch needs at least one call; use rotateKey()");
+    if (calls.length === 0) throw new SafeOneTimeKeyError("CONFIG_INVALID", "executeBatch needs at least one call; use rotateKey()");
     this.requireRelayer("executeBatch");
     return this.exclusive(() => this.runOperation("execute", calls.map(normalizeCall)));
   }
@@ -594,7 +594,7 @@ export class ContingencyClient {
     }
     const onchain = await readSafeState(this.publicClient, this.deployment.operatorSafe);
     const owner = onchain.owners[0];
-    if (!owner) throw new ContingencyError("CONFIG_INVALID", "Operator Safe has no owner");
+    if (!owner) throw new SafeOneTimeKeyError("CONFIG_INVALID", "Operator Safe has no owner");
     const throwaway = privateKeyToAddress(generatePrivateKey());
     const inner = this.innerCalls(list, owner, throwaway);
     return this.simulateInner(list, inner, buildBatchTransaction(inner, onchain.nonce));
@@ -634,7 +634,7 @@ export class ContingencyClient {
           return this.status();
         });
       } catch (e) {
-        if (!isContingencyError(e, "LOCKED")) throw e;
+        if (!isSafeOneTimeKeyError(e, "LOCKED")) throw e;
       }
     }
     return this.status();
@@ -711,12 +711,12 @@ export class ContingencyClient {
     await this.escalateExposure();
     await this.finalizePending();
     const s = await this.store.read();
-    if (s.halt) throw new ContingencyError("HALTED", `${s.halt.code}: ${s.halt.reason}`);
+    if (s.halt) throw new SafeOneTimeKeyError("HALTED", `${s.halt.code}: ${s.halt.reason}`);
     // EC-16: a PREPARED operation was never signed (crash before signing); nothing was disclosed
     for (const o of s.operations.filter((x) => x.status === "PREPARED")) await this.abandon(o.id, "abandoned: never signed (EC-16)");
     const pending = s.operations.find((o) => o.status === "SIGNED" || o.status === "SUBMITTED");
     if (pending) {
-      throw new ContingencyError(
+      throw new SafeOneTimeKeyError(
         "OPERATION_PENDING",
         `operation ${pending.id} is ${pending.status}: settle(txHash) its submission, or recover() (EC-36)`,
         { operationId: pending.id, status: pending.status },
@@ -737,7 +737,7 @@ export class ContingencyClient {
       return await this.submitAndSettle(opId);
     } catch (e) {
       // EC-11/13: don't leave an exposed key authorized until the next call
-      if (isContingencyError(e, "EXECUTION_FAILED") || isContingencyError(e, "SUBMISSION_FAILED")) {
+      if (isSafeOneTimeKeyError(e, "EXECUTION_FAILED") || isSafeOneTimeKeyError(e, "SUBMISSION_FAILED")) {
         await this.reconcile().catch((r) => this.log.error("immediate recovery failed", { error: (r as Error).message }));
         // identical bytes re-broadcast by recovery: the operation did execute (exactly once, same nonce)
         const recovered = this.settled.get(opId);
@@ -750,26 +750,26 @@ export class ContingencyClient {
   /** Gates 1–4, successor, signature (blueprints/01). Returns the SIGNED operation's id. */
   private async prepareAndSign(kind: "execute" | "rotate", calls: FinancialCall[]): Promise<{ opId: string; simulatedGas?: bigint }> {
     const state = await this.store.read();
-    if (state.halt) throw new ContingencyError("HALTED", `${state.halt.code}: ${state.halt.reason}`);
+    if (state.halt) throw new SafeOneTimeKeyError("HALTED", `${state.halt.code}: ${state.halt.reason}`);
     const active = this.activeKey(state);
     if (active.state === "EXPOSED_AUTHORIZED") {
-      throw new ContingencyError("RECOVERY_REQUIRED", `active key ${active.address} signed an operation that did not execute; call recover()`);
+      throw new SafeOneTimeKeyError("RECOVERY_REQUIRED", `active key ${active.address} signed an operation that did not execute; call recover()`);
     }
     if (active.state !== "ACTIVE_UNEXPOSED") {
-      throw new ContingencyError("HALTED", `active key ${active.address} is ${active.state}`);
+      throw new SafeOneTimeKeyError("HALTED", `active key ${active.address} is ${active.state}`);
     }
 
     // Gate 1: the chain agrees with our records
     const onchain = await readSafeState(this.publicClient, this.deployment.operatorSafe);
     if (onchain.owners.length !== 1 || onchain.owners[0] !== active.address || onchain.threshold !== 1n) {
       await this.markCompromised(`Operator Safe owners ${onchain.owners.join(",")} (threshold ${onchain.threshold}) do not match active key ${active.address}`);
-      throw new ContingencyError("HALTED", "on-chain owner does not match the active key (EC-5)");
+      throw new SafeOneTimeKeyError("HALTED", "on-chain owner does not match the active key (EC-5)");
     }
     if (state.expectedOperatorNonce !== undefined && onchain.nonce !== state.expectedOperatorNonce) {
       await this.markCompromised(
         `Operator Safe nonce ${onchain.nonce} != expected ${state.expectedOperatorNonce}: the active key signed outside the SDK`,
       );
-      throw new ContingencyError("HALTED", "Operator Safe nonce advanced outside the SDK (EC-29)");
+      throw new SafeOneTimeKeyError("HALTED", "Operator Safe nonce advanced outside the SDK (EC-29)");
     }
 
     // Gate 2: configuration invariants
@@ -778,7 +778,7 @@ export class ContingencyClient {
       const failed = report.checks.filter((c) => !c.ok);
       if (this.strict) {
         await this.halt("CONFIGURATION_DRIFT", "warning", "configuration checks failed", { failed });
-        throw new ContingencyError("HALTED", "configuration checks failed (EC-8)", { failed });
+        throw new SafeOneTimeKeyError("HALTED", "configuration checks failed (EC-8)", { failed });
       }
       this.log.warn("configuration checks failed (non-strict mode)", { failed });
     }
@@ -786,7 +786,7 @@ export class ContingencyClient {
     // Gate 3: the Zodiac policy allows every call (nothing generated or signed otherwise)
     for (const [i, call] of calls.entries()) {
       const r = await checkPolicy(this.publicClient, this.deployment.zodiacRoles, this.deployment.roleKey, this.deployment.operatorSafe, call);
-      if (!r.ok) throw new ContingencyError("POLICY_VIOLATION", `call ${i} rejected by the Zodiac policy`, { callIndex: i, reason: r.reason });
+      if (!r.ok) throw new SafeOneTimeKeyError("POLICY_VIOLATION", `call ${i} rejected by the Zodiac policy`, { callIndex: i, reason: r.reason });
     }
 
     // Successor: generated and durably persisted before anything is built or signed
@@ -804,11 +804,11 @@ export class ContingencyClient {
       const sim = await this.simulateInner(calls, inner, safeTx);
       simulatedGas = sim.gasUsed;
       if (!sim.ok) {
-        throw new ContingencyError("SIMULATION_FAILED", `batch would fail at call ${sim.failedCallIndex ?? "?"}`, { ...sim });
+        throw new SafeOneTimeKeyError("SIMULATION_FAILED", `batch would fail at call ${sim.failedCallIndex ?? "?"}`, { ...sim });
       }
       const onchainHash = await onchainSafeTxHash(this.publicClient, this.deployment.operatorSafe, safeTx);
       if (onchainHash !== hash) {
-        throw new ContingencyError("HASH_MISMATCH", "local EIP-712 hash differs from Safe.getTransactionHash", { local: hash, onchain: onchainHash });
+        throw new SafeOneTimeKeyError("HASH_MISMATCH", "local EIP-712 hash differs from Safe.getTransactionHash", { local: hash, onchain: onchainHash });
       }
     } catch (e) {
       await this.abandon(op.id, (e as Error).message);
@@ -847,7 +847,7 @@ export class ContingencyClient {
     } catch (e) {
       // EC-9: nothing was produced, nothing disclosed
       if (op.kind !== "recovery") await this.abandon(op.id, `signing failed: ${(e as Error).message}`);
-      throw new ContingencyError("SIGNING_FAILED", (e as Error).message);
+      throw new SafeOneTimeKeyError("SIGNING_FAILED", (e as Error).message);
     }
     let signature: Hex;
     try {
@@ -863,7 +863,7 @@ export class ContingencyClient {
       });
       if (op.kind !== "recovery") await this.abandon(op.id, `invalid signature: ${(e as Error).message}`);
       await this.alert("warning", "EXPOSED_KEY_AUTHORIZED", "key manager returned an invalid signature; key treated as exposed", { key: signer.address });
-      throw new ContingencyError("SIGNATURE_INVALID", (e as Error).message);
+      throw new SafeOneTimeKeyError("SIGNATURE_INVALID", (e as Error).message);
     }
     // Sealed before it is persisted, returned or broadcast (01 rules 3 and 9)
     const sealedPayload = await this.vault.seal(encodeExecTransaction(op.safeTx, signature), this.operatorAad(op));
@@ -896,7 +896,7 @@ export class ContingencyClient {
         operation: opId,
         error: (e as Error).message,
       });
-      throw new ContingencyError("SUBMISSION_FAILED", (e as Error).message, { operation: opId });
+      throw new SafeOneTimeKeyError("SUBMISSION_FAILED", (e as Error).message, { operation: opId });
     }
     await this.store.update((st) => {
       const o = this.operation(st, opId);
@@ -917,7 +917,7 @@ export class ContingencyClient {
       return await this.publicClient.waitForTransactionReceipt({ hash: txHash, timeout: this.receiptTimeoutMs });
     } catch (e) {
       if ((e as Error).name === "WaitForTransactionReceiptTimeoutError") {
-        throw new ContingencyError("RECEIPT_TIMEOUT", `no receipt for ${txHash}; call settle(txHash) again or recover() (EC-42)`, {
+        throw new SafeOneTimeKeyError("RECEIPT_TIMEOUT", `no receipt for ${txHash}; call settle(txHash) again or recover() (EC-42)`, {
           txHash,
           ...(opId ? { operation: opId } : {}),
         });
@@ -994,7 +994,7 @@ export class ContingencyClient {
         operation: opId,
         txHash: receipt.transactionHash,
       });
-      throw new ContingencyError("EXECUTION_FAILED", `transaction ${receipt.transactionHash} reverted; key exposed and still authorized: recover()`, {
+      throw new SafeOneTimeKeyError("EXECUTION_FAILED", `transaction ${receipt.transactionHash} reverted; key exposed and still authorized: recover()`, {
         operation: opId,
         txHash: receipt.transactionHash,
       });
@@ -1013,10 +1013,10 @@ export class ContingencyClient {
           operation: opId,
           txHash: receipt.transactionHash,
         });
-        throw new ContingencyError("EXECUTION_FAILED", "Safe reported no ExecutionSuccess for this operation", { operation: opId });
+        throw new SafeOneTimeKeyError("EXECUTION_FAILED", "Safe reported no ExecutionSuccess for this operation", { operation: opId });
       }
       await this.markCompromised(`unexpected Operator Safe owners after ${receipt.transactionHash}: ${post.owners.join(",")}`);
-      throw new ContingencyError("HALTED", "unexpected Operator Safe owners (EC-21)");
+      throw new SafeOneTimeKeyError("HALTED", "unexpected Operator Safe owners (EC-21)");
     }
 
     const pre = await this.preState(receipt.blockNumber);
@@ -1024,7 +1024,7 @@ export class ContingencyClient {
     const ownerOk = checks.find((c) => c.id === "operator-owner-is-successor")?.ok ?? false;
     if (!ownerOk) {
       await this.markCompromised(`Operator Safe owner after ${receipt.transactionHash} is not the successor`);
-      throw new ContingencyError("HALTED", "owner after execution is not the successor (EC-21)", { checks });
+      throw new SafeOneTimeKeyError("HALTED", "owner after execution is not the successor (EC-21)", { checks });
     }
 
     await this.store.update((st) => {
@@ -1047,7 +1047,7 @@ export class ContingencyClient {
     const failed = checks.filter((c) => !c.ok);
     if (failed.length) {
       await this.halt("CONFIGURATION_DRIFT", "critical", "post-execution verification failed", { operation: opId, failed });
-      throw new ContingencyError("VERIFICATION_FAILED", "post-execution verification failed (EC-22/23)", { failed });
+      throw new SafeOneTimeKeyError("VERIFICATION_FAILED", "post-execution verification failed (EC-22/23)", { failed });
     }
     const result: ExecutionResult = {
       operationId: opId,
@@ -1073,7 +1073,7 @@ export class ContingencyClient {
     for (let round = 0; round < 8; round++) {
       const s = await this.store.read();
       if (s.halt && (s.halt.code === "COMPROMISE_SUSPECTED" || s.halt.code === "RECOVERY_FAILED")) {
-        throw new ContingencyError("HALTED", `${s.halt.code}: ${s.halt.reason}`);
+        throw new SafeOneTimeKeyError("HALTED", `${s.halt.code}: ${s.halt.reason}`);
       }
       const pending = s.operations.filter((o) => PENDING_STATUSES.includes(o.status)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const active = s.activeKeyId ? s.keys[s.activeKeyId] : undefined;
@@ -1095,14 +1095,14 @@ export class ContingencyClient {
         }
         if (awaiting) return awaiting;
       } catch (e) {
-        if (isContingencyError(e, "HALTED")) throw e;
-        if (isContingencyError(e, "EXECUTION_FAILED") || isContingencyError(e, "SUBMISSION_FAILED")) continue; // next round decides
+        if (isSafeOneTimeKeyError(e, "HALTED")) throw e;
+        if (isSafeOneTimeKeyError(e, "EXECUTION_FAILED") || isSafeOneTimeKeyError(e, "SUBMISSION_FAILED")) continue; // next round decides
         await this.halt("RECOVERY_FAILED", "critical", `recovery failed: ${(e as Error).message}`, {});
-        throw new ContingencyError("HALTED", `recovery failed: ${(e as Error).message}`);
+        throw new SafeOneTimeKeyError("HALTED", `recovery failed: ${(e as Error).message}`);
       }
     }
     await this.halt("RECOVERY_FAILED", "critical", "recovery did not converge", {});
-    throw new ContingencyError("HALTED", "recovery did not converge");
+    throw new SafeOneTimeKeyError("HALTED", "recovery did not converge");
   }
 
   /** Returns the id of an operation whose payload must be submitted by the caller (no relayer), else undefined. */
@@ -1147,7 +1147,7 @@ export class ContingencyClient {
     const onchain = await readSafeState(this.publicClient, this.deployment.operatorSafe);
     if (onchain.owners.length !== 1 || onchain.threshold !== 1n) {
       await this.markCompromised(`Operator Safe owners ${onchain.owners.join(",")} threshold ${onchain.threshold}`);
-      throw new ContingencyError("HALTED", "unexpected Operator Safe configuration (EC-21)");
+      throw new SafeOneTimeKeyError("HALTED", "unexpected Operator Safe configuration (EC-21)");
     }
     const owner = onchain.owners[0]!;
     if (onchain.nonce > op.safeTx.nonce) {
@@ -1166,11 +1166,11 @@ export class ContingencyClient {
         return undefined; // next round: recoveryRotation for the idle exposed key
       }
       await this.markCompromised(`owner ${owner} after nonce ${op.safeTx.nonce} was consumed`);
-      throw new ContingencyError("HALTED", "unexpected Operator Safe owner (EC-21)");
+      throw new SafeOneTimeKeyError("HALTED", "unexpected Operator Safe owner (EC-21)");
     }
     if (onchain.nonce < op.safeTx.nonce || owner !== signer.address) {
       await this.markCompromised(`inconsistent state: owner ${owner}, nonce ${onchain.nonce}, expected ${signer.address} at ${op.safeTx.nonce}`);
-      throw new ContingencyError("HALTED", "inconsistent Operator Safe state");
+      throw new SafeOneTimeKeyError("HALTED", "inconsistent Operator Safe state");
     }
     // The signed bytes are still valid (nonce unchanged). EC-12/13/17.
     await this.store.update((st) => {
@@ -1216,7 +1216,7 @@ export class ContingencyClient {
     const onchain = await readSafeState(this.publicClient, this.deployment.operatorSafe);
     if (onchain.owners.length !== 1 || onchain.owners[0] !== signer.address) {
       await this.markCompromised(`recovery: owner ${onchain.owners.join(",")} is not ${signer.address}`);
-      throw new ContingencyError("HALTED", "unexpected Operator Safe owner during recovery");
+      throw new SafeOneTimeKeyError("HALTED", "unexpected Operator Safe owner during recovery");
     }
     const reuse = original ? s.keys[original.successorKeyId] : undefined;
     const successor = reuse && reuse.state === "GENERATED" ? { keyId: reuse.keyId, address: reuse.address } : await this.newSuccessor();
@@ -1225,7 +1225,7 @@ export class ContingencyClient {
     const safeTx = buildBatchTransaction(inner, onchain.nonce);
     const hash = safeTxHash(this.deployment.chainId, this.deployment.operatorSafe, safeTx);
     if ((await onchainSafeTxHash(this.publicClient, this.deployment.operatorSafe, safeTx)) !== hash) {
-      throw new ContingencyError("HASH_MISMATCH", "recovery hash mismatch");
+      throw new SafeOneTimeKeyError("HASH_MISMATCH", "recovery hash mismatch");
     }
     const sim = await simulateSafeTransaction(this.publicClient, this.deployment.operatorSafe, safeTx);
     if (!sim.success) throw new Error("rotation-only transaction would fail");
@@ -1417,19 +1417,19 @@ export class ContingencyClient {
 
   private requireRelayer(what: string): Relayer {
     if (!this.cfg.relayer) {
-      throw new ContingencyError("CONFIG_INVALID", `${what} needs a relayer; without one use build*() → submit → settle(txHash)`);
+      throw new SafeOneTimeKeyError("CONFIG_INVALID", `${what} needs a relayer; without one use build*() → submit → settle(txHash)`);
     }
     return this.cfg.relayer;
   }
 
   private async assertChain(): Promise<void> {
     const id = await this.publicClient.getChainId();
-    if (id !== this.deployment.chainId) throw new ContingencyError("CHAIN_MISMATCH", `RPC chain ${id} != configured ${this.deployment.chainId}`);
+    if (id !== this.deployment.chainId) throw new SafeOneTimeKeyError("CHAIN_MISMATCH", `RPC chain ${id} != configured ${this.deployment.chainId}`);
   }
 
   private activeKey(s: StoreState): KeyRecord {
     const k = s.activeKeyId ? s.keys[s.activeKeyId] : undefined;
-    if (!k) throw new ContingencyError("NOT_INITIALIZED", "no active key; call initialize()");
+    if (!k) throw new SafeOneTimeKeyError("NOT_INITIALIZED", "no active key; call initialize()");
     return k;
   }
 
@@ -1473,7 +1473,7 @@ export class ContingencyClient {
     try {
       ref = await this.cfg.keyManager.generateKey(this.scope);
     } catch (e) {
-      throw new ContingencyError("SUCCESSOR_UNAVAILABLE", (e as Error).message);
+      throw new SafeOneTimeKeyError("SUCCESSOR_UNAVAILABLE", (e as Error).message);
     }
     const address = getAddress(ref.address);
     const guard = this.deployment.rotationGuard;
@@ -1489,7 +1489,7 @@ export class ContingencyClient {
     if (known || (code && code !== "0x") || txCount > 0 || usedOnChain || getAddress(kmAddress) !== address) {
       // EC-4: never retire a keyId the SDK already tracks (it may be the active key)
       if (!s.keys[ref.keyId]) await this.cfg.keyManager.retireKey(ref.keyId).catch(() => undefined);
-      throw new ContingencyError("KEY_REUSE", `successor ${address} is not fresh`, {
+      throw new SafeOneTimeKeyError("KEY_REUSE", `successor ${address} is not fresh`, {
         known,
         hasCode: Boolean(code && code !== "0x"),
         txCount,
